@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Matkollen</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday household tool, calm and clear
+   IDEA the fridge door: what's inside, what to eat first, the receipt pinned beside it
+   PICTURE the live "hemma nu" list itself, sorted by date with red/yellow/green day tags
+   COLOUR leaf green band, white ground, tomato for "ät först", butter for "snart"
+   TYPE Figtree 800 + Figtree
+   LAYOUT green band with search + figures; list left, receipt column right; phone stacks */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1410);--ink:light-dark(#14201a,#eaf0e8);--leaf:light-dark(#1d5c3f,#1c4a33);--panel:light-dark(#f2f5ef,#172019);--line:light-dark(#d6ddd2,#2c372e);--tom:#e0422a;--but:#f2b705;--ok:#3a9a5b}
+:root{--mut:light-dark(#56635a,#9faca3)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(22px,3.5vw,48px) max(5vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-weight:800;letter-spacing:-.02em;line-height:1.05;margin:0}
+h1{font-size:clamp(34px,5vw,50px)}
+h2{font-size:26px;margin-bottom:14px}
+h3{font-size:18px;margin:18px 0 8px}
+.top{background:var(--leaf);color:#fff}
+.hd{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:28px;align-items:end}
+.hd p{margin:8px 0 0;color:#d8ecdf;max-width:34em}
+.ask label{display:block;font-weight:600;margin-bottom:6px}
+.ask input{width:100%;font:inherit;font-size:20px;padding:14px 16px;border-radius:12px;border:0;background:#fff;color:#14201a}
+.ask input:focus{outline:3px solid var(--but);outline-offset:2px}
+#ans{margin-top:10px;min-height:28px;font-size:17px}
+#ans b{color:#fff}
+#ans .no{color:#ffd9d2}
+.nums{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:26px}
+.num{background:rgba(255,255,255,.1);border-radius:12px;padding:12px 14px}
+.num b{display:block;font-size:clamp(24px,3.4vw,34px);font-weight:800;white-space:nowrap}
+.num span{color:#d8ecdf;font-size:14px}
+.num.hot b{color:#ffb3a6}
+.main{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:clamp(20px,3vw,40px);align-items:start}
+.note{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;justify-content:space-between}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+.tabs button{border-radius:999px;padding:8px 16px}
+.tabs button[aria-selected=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.tabs b{font-weight:600;opacity:.7;margin-left:4px}
+.tf{background:color-mix(in srgb,#5aa9e6 22%,transparent);color:var(--ink)}
+.fz{border-color:#5aa9e6}
+.grp{margin-bottom:22px}
+.rh{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:20px;align-items:end}
+.rform{display:flex;gap:10px;flex-wrap:wrap;align-items:end}
+.rform label{display:block;font-size:14px;color:#d8ecdf;margin-bottom:4px}
+.rform input,.rform select{border:0;background:#fff;color:#14201a;height:46px}
+.rform button.pri{min-height:46px}
+.rform #rp{width:5em}.rform .rw input{width:16em}
+.rform button.pri{background:var(--but);color:#2a2000;border-color:var(--but);font-size:17px}
+.recs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px;margin-top:18px}
+.recs:empty{display:none}
+.rc{background:var(--bg);color:var(--ink);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:10px}
+.rc h3{margin:0;font-size:22px}
+.rc .why{margin:0;color:var(--mut);font-size:15px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{font-size:14px;padding:3px 10px;border-radius:999px;background:color-mix(in srgb,var(--ok) 16%,transparent)}
+.chip.u{background:var(--tom);color:#fff}.chip.s{background:color-mix(in srgb,var(--but) 30%,transparent)}
+.rc ol,.rc ul{margin:6px 0 0;padding-left:20px}
+.rc li{margin-bottom:4px}
+.rc .bt{display:flex;gap:8px;flex-wrap:wrap;margin-top:auto}
+.used{background:var(--panel);border-radius:10px;padding:10px}
+.used label{display:flex;gap:8px;align-items:center;min-height:36px}
+.used input{width:22px;height:22px}
+.jump{display:inline-flex;align-items:center;min-height:44px;margin-top:6px;color:#fff;font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.shop{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:clamp(20px,3vw,40px);align-items:start}
+.addl{display:grid;grid-template-columns:minmax(0,1fr) 5em auto;gap:8px;margin-bottom:12px}
+.li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.li input[type=checkbox]{width:26px;height:26px;margin:0;accent-color:var(--leaf)}
+.li .nm{font-size:18px}
+.li.done .nm{text-decoration:line-through;color:var(--mut)}
+.hint{font-size:14px;margin-top:2px}
+.hint.h{color:light-dark(#8a5a00,#f2c94c)}.hint.w{color:var(--tom)}
+.li button{min-height:40px;width:40px;padding:0;font-size:18px}
+.lacts{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.sg{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.grp h3{display:flex;gap:8px;align-items:center}
+.grp h3 i{width:12px;height:12px;border-radius:50%;display:inline-block}
+.row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.tag{font-weight:800;font-size:14px;padding:4px 10px;border-radius:999px;white-space:nowrap;min-width:84px;text-align:center}
+.t0{background:var(--tom);color:#fff}.t1{background:var(--but);color:#2a2000}.t2{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ink)}
+.nm{font-weight:600}
+.sub{color:var(--mut);font-size:14px}
+.acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+button{font:inherit;font-weight:600;min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--ink)}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--but);outline-offset:1px}
+button.pri{background:var(--leaf);color:#fff;border-color:var(--leaf)}
+button.bad{color:var(--tom)}
+button.sm{min-height:40px;padding:6px 10px;font-size:14px}
+input,select,textarea{font:inherit;font-size:16px;padding:9px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);width:100%}
+textarea{min-height:90px}
+.edit{grid-column:1/-1;display:flex;gap:10px;flex-wrap:wrap;align-items:end;background:var(--panel);padding:10px;border-radius:10px}
+.edit label{font-size:14px;color:var(--mut)}
+.edit input{width:auto}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:18px}
+.card h2{font-size:22px}
+.card p{margin:0 0 10px;color:var(--mut);font-size:15px}
+.f2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-bottom:8px}
+.fl{font-size:14px;color:var(--mut);display:block;margin:8px 0 4px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{padding:6px 4px;text-align:left;border-bottom:1px solid var(--line);vertical-align:middle}
+th{font-size:13px;color:var(--mut);font-weight:600}
+td.r,th.r{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+#rv input,#rv select{padding:6px;font-size:16px}
+#rv .q{width:4em}#rv .p{width:5.5em}#rv .d{width:4.5em}
+.err{color:var(--tom);font-weight:600}
+.pics{display:flex;gap:8px;flex-wrap:wrap}
+.btn{font-weight:600;min-height:48px;padding:10px 18px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center}
+.btn.pri{background:var(--leaf);color:#fff;border-color:var(--leaf);font-size:18px;padding:10px 22px}
+.pics:focus-within .btn{outline:0}.btn:has(+input:focus-visible){outline:3px solid var(--but);outline-offset:1px}
+.vh{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}
+.thumbs{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.thumbs:empty{display:none}
+.th{position:relative;width:72px}
+.th img{width:72px;height:96px;object-fit:cover;border-radius:8px;border:1px solid var(--line);display:block}
+.th span{display:block;font-size:13px;text-align:center;color:var(--mut)}
+.th button{position:absolute;top:-8px;right:-8px;min-height:32px;width:32px;padding:0;border-radius:50%;font-size:16px;line-height:1}
+.cost{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:clamp(20px,3vw,40px)}
+.bars .b{display:grid;grid-template-columns:5.5em minmax(0,1fr) 6.5em;gap:10px;align-items:center;padding:4px 8px;width:100%;border:0;border-radius:8px;background:transparent;text-align:left;min-height:40px;font-weight:400}
+.bars .b[aria-pressed=true]{background:var(--bg);box-shadow:inset 0 0 0 1px var(--line)}
+.bars .b[aria-pressed=true] .sub{color:var(--ink);font-weight:600}
+.cb{display:grid;grid-template-columns:8.5em minmax(0,1fr) 3.5em 5.5em;gap:8px;align-items:center;padding:4px 0;font-size:15px}
+.cb .bar{height:14px;background:var(--leaf);border-radius:3px;opacity:.8}
+.cb .r{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.track{height:22px;position:relative}
+.track .k{position:absolute;inset:0 auto 0 0;background:var(--leaf);border-radius:4px}
+.track .w{position:absolute;inset:0 auto 0 0;background:var(--tom);border-radius:4px 0 0 4px}
+.key{display:flex;gap:16px;font-size:14px;color:var(--mut);margin-bottom:8px}
+.key i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.lede{font-size:18px;margin:0 0 16px;max-width:40em}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 8px 8px 16px;border-radius:12px;display:none;gap:12px;align-items:center;z-index:9;max-width:calc(100% - 32px)}
+#toast button{background:transparent;color:var(--bg);border-color:transparent;text-decoration:underline}
+#st{font-size:14px;color:var(--mut)}
+details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+@media(max-width:900px){.rh{grid-template-columns:minmax(0,1fr)}.hd,.main,.cost,.shop{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.cb{grid-template-columns:6.5em minmax(0,1fr) 2.5em 4.8em}.nums{grid-template-columns:repeat(2,minmax(0,1fr))}.row{grid-template-columns:auto minmax(0,1fr)}.acts{grid-column:1/-1;justify-content:flex-start}.tag{min-width:0}.bars .b{grid-template-columns:3.6em minmax(0,1fr) 5.6em}
+table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;align-items:center}.stack td::before{content:attr(data-l);color:var(--mut)}}
+</style>
+</head>
+<body>
+<header class="band top">
+ <div class="in">
+  <div class="hd">
+   <div>
+    <h1>Matkollen</h1>
+    <p>Allt som handlats och fortfarande finns hemma, sorterat efter vad som behöver ätas först.</p>
+   </div>
+   <form class="ask" id="askf">
+    <label for="q">I affären: har vi … hemma?</label>
+    <input id="q" type="search" placeholder="t.ex. mjölk, ost, kyckling" autocomplete="off">
+    <div id="ans" aria-live="polite"></div>
+    <a class="jump" href="#lista" id="jump">Inköpslista</a>
+   </form>
+  </div>
+  <div class="nums" id="nums"></div>
+ </div>
+</header>
+
+<main class="band">
+ <div class="in main">
+  <section>
+   <div id="exn"></div>
+   <h2>Hemma nu</h2>
+   <div class="tabs" id="tabs" role="tablist" aria-label="Var maten finns"></div>
+   <div id="fzn"></div>
+   <div id="list"></div>
+  </section>
+  <aside>
+   <div class="card">
+    <h2>Lägg in kvitto</h2>
+    <p>Fota pappers&shy;kvittot eller ta en skärmbild av det digitala (ICA, Coop, Kivra). Varorna läses av och hamnar i listan.</p>
+    <div class="pics"><label class="btn pri" for="img" id="img-l">Fota kvittot</label><input type="file" id="img" accept="image/*" capture="environment" class="vh"><label class="btn" for="imgp">Välj bild</label><input type="file" id="imgp" accept="image/*" multiple class="vh"></div>
+    <p class="sub" style="margin:6px 0 0">Långt kvitto? Fota det i flera delar, uppifrån och ned.</p>
+    <div class="thumbs" id="th-rcpt"></div>
+    <span class="fl">eller klistra in kvittots text</span>
+    <textarea id="txt" placeholder="Mellanmjölk 1,5L   18,90&#10;Kycklingfilé 900g   89,00 …"></textarea>
+    <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+     <button class="pri" id="read" type="button">Läs kvittot</button><span id="rst" class="sub"></span>
+    </div>
+    <div id="rv"></div>
+   </div>
+   <div class="card">
+    <h2>Inventera hemma</h2>
+    <p>Lägg in det som redan finns hemma. Fota kylen, frysen eller en skafferihylla, eller skriv en snabb lista. Räknas inte som inköp.</p>
+    <div class="pics"><label class="btn pri" for="iimg" id="iimg-l">Fota</label><input type="file" id="iimg" accept="image/*" capture="environment" class="vh"><label class="btn" for="iimgp">Välj bild</label><input type="file" id="iimgp" accept="image/*" multiple class="vh"></div>
+    <div class="thumbs" id="th-inv"></div>
+    <span class="fl">eller skriv vad som finns</span>
+    <textarea id="itxt" placeholder="mjölk 2, ost, smör, 6 ägg, pasta, kycklingfilé i frysen, glass i frysen"></textarea>
+    <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+     <button class="pri" id="iread" type="button">Läs in</button><span id="irst" class="sub"></span>
+    </div>
+    <div id="iv"></div>
+   </div>
+   <div class="card">
+    <h2>Lägg till för hand</h2>
+    <form id="man">
+     <label class="fl" for="mn">Vara</label><input id="mn" required placeholder="t.ex. Grädde">
+     <div class="f2">
+      <div><label class="fl" for="mc">Typ</label><select id="mc"></select></div>
+      <div><label class="fl" for="mq">Antal</label><input id="mq" type="number" min="1" value="1" inputmode="numeric"></div>
+     </div>
+     <div class="f2">
+      <div><label class="fl" for="mp">Pris (kr)</label><input id="mp" type="number" min="0" step="0.01" inputmode="decimal" placeholder="valfritt"></div>
+      <div><label class="fl" for="me">Bäst före</label><input id="me" type="date"></div>
+     </div>
+     <label class="fl" for="ml">Förvaras i</label><select id="ml" style="margin-bottom:12px"></select>
+     <button class="pri" type="submit">Lägg till</button>
+    </form>
+   </div>
+   <p id="st"></p>
+  </aside>
+ </div>
+</main>
+
+<section class="band" id="mat" style="background:var(--leaf);color:#fff">
+ <div class="in">
+  <div class="rh">
+   <div><h2 style="margin-bottom:6px">Vad blir det för mat?</h2><p style="margin:0;color:#d8ecdf;max-width:36em">Recept med det ni redan har hemma, och det som går ut först. Det som saknas kan läggas i inköpslistan.</p></div>
+   <form id="rf" class="rform">
+    <div><label for="rp">Personer</label><input id="rp" type="number" min="1" max="12" value="4" inputmode="numeric"></div>
+    <div><label for="rt">Tid</label><select id="rt"><option value="snabbt (högst 30 min)">Snabbt</option><option value="vardag (högst 45 min)" selected>Vardag</option><option value="gärna lite längre, helgmat">Helg</option></select></div>
+    <div class="rw"><label for="rw">Önskemål</label><input id="rw" placeholder="t.ex. barnvänligt, vegetariskt"></div>
+    <button class="pri" type="submit" id="rgo">Föreslå recept</button>
+   </form>
+  </div>
+  <p id="rst2" aria-live="polite" style="margin:12px 0 0;color:#fff"></p>
+  <div class="recs" id="recs"></div>
+ </div>
+</section>
+
+<section class="band" id="lista" style="border-top:1px solid var(--line)">
+ <div class="in shop">
+  <div>
+   <h2>Inköpslista</h2>
+   <form id="lf" class="addl"><label class="vh" for="ln">Vara</label><input id="ln" placeholder="Lägg till, t.ex. mjölk" autocomplete="off"><label class="vh" for="lq">Antal</label><input id="lq" type="number" min="1" value="1" inputmode="numeric"><button class="pri" type="submit">Lägg till</button></form>
+   <div id="shop"></div>
+   <div class="lacts"><button type="button" id="lcopy">Kopiera listan</button><button type="button" id="lclr">Ta bort avbockade</button></div>
+  </div>
+  <div>
+   <h3 style="margin-top:0">Förslag</h3>
+   <p class="sub" style="margin:0 0 8px">Sådant ni brukar köpa som inte finns hemma just nu.</p>
+   <div id="sugg"></div>
+  </div>
+ </div>
+</section>
+
+<section class="band" style="background:var(--panel);border-top:1px solid var(--line)">
+ <div class="in">
+  <h2>Kostnad och svinn</h2>
+  <div class="tabs" id="per" role="tablist" aria-label="Visa per"></div>
+  <p class="lede" id="lede"></p>
+  <div class="cost">
+   <div>
+    <div class="key"><span><i style="background:var(--leaf)"></i>Handlat</span><span><i style="background:var(--tom)"></i>Varav slängt</span></div><p class="sub" style="margin:0 0 6px">Tryck på en rad för att se vad som köptes.</p>
+    <div class="bars" id="bars"></div>
+    <h3>Sammanställning</h3>
+    <div class="scroll"><table><thead><tr><th id="pth">Vecka</th><th class="r">Inköp</th><th class="r">Varor</th><th class="r">Kostnad</th><th class="r">Slängt</th><th class="r">Slängt kr</th></tr></thead><tbody id="sum"></tbody></table></div>
+   </div>
+   <div>
+    <h3 style="margin-top:0" id="cath">Vad som köptes</h3>
+    <div id="cats"></div>
+    <h3>Mest köpt</h3>
+    <div class="scroll"><table><thead><tr><th>Vara</th><th class="r">Antal</th><th class="r">Kronor</th></tr></thead><tbody id="topb"></tbody></table></div>
+    <h3>Det som oftast slängs</h3>
+    <div class="scroll"><table><thead><tr><th>Vara</th><th class="r">Gånger</th><th class="r">Kronor</th></tr></thead><tbody id="waste"></tbody></table></div>
+    <p class="sub" style="margin-top:10px">Köp mindre av det här, eller oftare.</p>
+   </div>
+  </div>
+  <div class="card" id="xlc" style="margin-top:24px;background:var(--bg)"><h3 style="margin-top:0">Ladda ner till Excel</h3><p>Kvitton, alla varor, sammanställning per vecka, månad och typ, och inköpslistan, i en Excel-fil för egna analyser.</p><button type="button" class="pri" id="xl">Ladda ner Excel-fil</button> <span id="xst" class="sub"></span></div>
+  <details style="margin-top:24px"><summary>Alla kvitton</summary><div class="scroll"><table class="stack"><thead><tr><th>Datum</th><th>Butik</th><th class="r">Varor</th><th class="r">Summa</th></tr></thead><tbody id="hist"></tbody></table></div></details>
+ </div>
+</section>
+<div id="toast"><span id="tmsg"></span><button type="button" id="undo">Ångra</button></div>
+
+<script>
+{
+const CATS={mejeri:['Mejeri',7],kott:['Kött',3],fisk:['Fisk',2],chark:['Chark & pålägg',7],frukt:['Frukt',7],gront:['Grönsaker',6],brod:['Bröd',4],fardig:['Färdigmat',3],frys:['Fryst',180],skafferi:['Skafferi',180],dryck:['Dryck',30],ovrigt:['Övrigt',365]};
+const LOCS={kyl:'Kyl',frys:'Frys',skafferi:'Skafferi'};
+const FZ={kott:120,fisk:90,chark:60,brod:90,fardig:60,mejeri:90,gront:240,frukt:240,frys:180};
+const NOFRZ=['skafferi','dryck','ovrigt'];
+const defLoc=c=>c==='frys'?'frys':['skafferi','dryck','ovrigt','brod','frukt'].includes(c)?'skafferi':'kyl';
+const loc=x=>LOCS[x.loc]?x.loc:defLoc(x.cat);
+const dur=n=>n<45?n+' dagar':Math.round(n/30)+' mån';
+const K='matkollen-v1';
+const $=id=>document.getElementById(id);
+const pad=n=>String(n).padStart(2,'0');
+const ds=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const pd=s=>{const[a,b,c]=String(s).split('-').map(Number);return new Date(a,(b||1)-1,c||1)};
+const today=()=>ds(new Date());
+const addD=(s,n)=>{const d=pd(s);d.setDate(d.getDate()+n);return ds(d)};
+const diff=(a,b)=>Math.round((pd(a)-pd(b))/864e5);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const kr=n=>Math.round(+n||0).toLocaleString('sv-SE')+' kr';
+const MON=['jan','feb','mars','apr','maj','juni','juli','aug','sep','okt','nov','dec'];
+const dlab=s=>{const d=pd(s);return d.getDate()+' '+MON[d.getMonth()]};
+const uid=()=>Math.random().toString(36).slice(2,10);
+const mon=s=>{const d=pd(s);d.setDate(d.getDate()-((d.getDay()+6)%7));return ds(d)};
+const wk=s=>{const t=pd(s);t.setDate(t.getDate()+3-((t.getDay()+6)%7));const w1=new Date(t.getFullYear(),0,4);return 1+Math.round(((t-w1)/864e5-3+((w1.getDay()+6)%7))/7)};
+
+let S={items:[],receipts:[],list:[]},ref=null,busy=false,again=false,ro=false,undoSnap=null,tt=null,parsed=null,sample=null;
+
+function examples(){
+ const t=today(),it=[],rc=[];
+ const add=(rid,b,name,cat,qty,price,days,st,outIn)=>it.push({id:uid(),rid,name,cat,qty,price,bought:b,exp:addD(b,days),st:st||'h',out:st?addD(b,outIn):null});
+ const r=(daysAgo,store,list)=>{const id=uid(),b=addD(t,-daysAgo);list.forEach(x=>add(id,b,...x));rc.push({id,date:b,store,total:list.reduce((s,x)=>s+x[3],0)})};
+ r(26,'ICA Kvantum',[['Kycklingfilé 900 g','kott',1,89,3,'e',2],['Mellanmjölk 1,5 l','mejeri',2,37.8,7,'e',5],['Sallad','gront',1,24.9,5,'w',8],['Gräddfil','mejeri',1,16.9,10,'w',14],['Pasta','skafferi',2,30,365,'e',12]]);
+ r(19,'Coop',[['Laxfilé','fisk',1,79,2,'e',1],['Bananer','frukt',1,22,5,'w',7],['Bröd, levain','brod',1,42,4,'w',6],['Yoghurt','mejeri',1,26.9,10,'e',6]]);
+ r(12,'ICA Kvantum',[['Köttfärs 800 g','kott',1,84.9,2,'e',1],['Sallad','gront',1,24.9,5,'w',7],['Ost, Präst','mejeri',1,99,30],['Tomater','gront',1,29.9,7,'w',9],['Kaffe','skafferi',1,64.9,180]]);
+ r(5,'Lidl',[['Mellanmjölk 1,5 l','mejeri',2,35.8,7],['Gurka','gront',1,14.9,7],['Äpplen','frukt',1,29.9,21],['Frysta ärtor','frys',1,22.9,180]]);
+ r(1,'ICA Kvantum',[['Kycklingfilé 900 g','kott',1,89,3],['Färsk pasta','fardig',1,34.9,4],['Crème fraiche','mejeri',1,19.9,10],['Bröd, levain','brod',1,42,4],['Sallad','gront',1,24.9,4],['Skinka','chark',1,32.9,7]]);
+ it.push({id:uid(),rid:null,name:'Kycklinglår (infrysta)',cat:'kott',loc:'frys',qty:1,price:0,bought:addD(t,-131),frz:addD(t,-130),exp:addD(t,-10),st:'h',out:null});
+ it.push({id:uid(),rid:null,name:'Köttbullar, hemgjorda',cat:'fardig',loc:'frys',qty:1,price:0,bought:addD(t,-40),frz:addD(t,-40),exp:addD(t,20),st:'h',out:null});
+ it.push({id:uid(),rid:null,name:'Glass, vanilj',cat:'frys',loc:'frys',qty:1,price:0,bought:addD(t,-60),exp:addD(t,240),st:'h',out:null});
+ it.push({id:uid(),rid:rc[3].id,name:'Yoghurt','cat':'mejeri',loc:'kyl',qty:1,price:26.9,bought:rc[3].date,exp:addD(rc[3].date,10),st:'e',out:addD(t,-1)});
+ it.push({id:uid(),rid:rc[2].id,name:'Bananer',cat:'frukt',loc:'skafferi',qty:1,price:21.9,bought:rc[2].date,exp:addD(rc[2].date,5),st:'e',out:addD(t,-8)});
+ rc[3].total+=26.9;rc[2].total+=21.9;
+ const li=[['Mjölk',1,false],['Ägg',1,false],['Tacokryddor',2,true],['Sallad',1,false]].map(([name,qty,done])=>({id:uid(),name,qty,done}));
+ return {items:it,receipts:rc,list:li,ex:true};
+}
+function clean(d){
+ const o={items:Array.isArray(d?.items)?d.items.filter(x=>x&&x.id&&x.name):[],receipts:Array.isArray(d?.receipts)?d.receipts.filter(x=>x&&x.id):[],list:Array.isArray(d?.list)?d.list.filter(x=>x&&x.id&&x.name).map(x=>({id:String(x.id),name:String(x.name).slice(0,60),qty:Math.max(1,+x.qty||1),done:!!x.done})):[]};
+ o.items.forEach(x=>{if(!CATS[x.cat])x.cat='ovrigt';if(!LOCS[x.loc])x.loc=defLoc(x.cat);x.qty=Math.max(1,+x.qty||1);x.price=+x.price||0});
+ return o;
+}
+function prune(){const lim=addD(today(),-200);S.items=S.items.filter(x=>x.st==='h'||(x.out||'')>=lim);S.receipts=S.receipts.filter(r=>r.date>=lim)}
+function status(t){$('st').textContent=t}
+
+async function save(){
+ render();
+ if(S.ex)return;
+ prune();
+ try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}
+ if(!ref||ro)return;
+ if(busy){again=true;return}
+ busy=true;
+ try{await ref.set(JSON.parse(JSON.stringify({items:S.items,receipts:S.receipts,list:S.list})))}
+ catch(e){if(e?.code==='invalid_argument'){ro=true;status('Du kan läsa listan men inte ändra den. Be den som äger appen ge dig behörigheten Contributor.')}else if(e?.code==='quota_exceeded')status('Lagringen är full. Rensa gamla kvitton.');else status('Kunde inte spara just nu. Försök igen om en stund.')}
+ busy=false;
+ if(again){again=false;save()}
+}
+function act(msg,fn){
+ undoSnap=JSON.stringify({items:S.items,receipts:S.receipts,list:S.list});fn();save();
+ $('tmsg').textContent=msg;$('toast').style.display='flex';clearTimeout(tt);tt=setTimeout(()=>$('toast').style.display='none',6000);
+}
+function clearEx(){if(S.ex)S={items:[],receipts:[],list:[]}}
+
+const home=()=>S.items.filter(x=>x.st==='h').sort((a,b)=>a.exp<b.exp?-1:a.exp>b.exp?1:a.name.localeCompare(b.name));
+const urg=x=>{const d=diff(x.exp,today());return loc(x)==='frys'?(d<=14?0:d<=45?1:2):(d<=2?0:d<=5?1:2)};
+function tag(x){const d=diff(x.exp,today()),u=urg(x),c=u===0?'t0':u===1?'t1':loc(x)==='frys'?'tf':'t2';
+ const t=d<0?'gått ut':d===0?'idag':d===1?'i morgon':d<=60?d+' dagar':'~'+Math.round(d/30)+' mån';return `<span class="tag ${c}">${t}</span>`}
+
+function rNums(){
+ const t=today(),h=home(),m=t.slice(0,7),mn=MON[pd(t).getMonth()];
+ const soon=h.filter(x=>urg(x)===0).length;
+ const bought=S.receipts.filter(r=>r.date.slice(0,7)===m).reduce((s,r)=>s+(+r.total||0),0);
+ const wasted=S.items.filter(x=>x.st==='w'&&(x.out||'').slice(0,7)===m).reduce((s,x)=>s+x.price,0);
+ $('nums').innerHTML=[[h.length,'varor hemma'],[soon,'att äta först',soon>0],[kr(bought),'handlat i '+mn],[kr(wasted),'slängt i '+mn,wasted>0]]
+  .map(([v,l,hot])=>`<div class="num${hot?' hot':''}"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('');
+}
+let editing=null,tab='alla';
+const locOpts=v=>Object.entries(LOCS).map(([k,n])=>`<option value="${k}"${k===v?' selected':''}>${n}</option>`).join('');
+function rList(){
+ $('exn').innerHTML=S.ex?`<div class="note"><span>Det här är <b>exempeldata</b> så att du ser hur appen fungerar.</span><button type="button" data-a="clr">Rensa och börja på riktigt</button></div>`:'';
+ const all=home(),t=today();
+ $('tabs').innerHTML=[['alla','Allt'],...Object.entries(LOCS)].map(([k,n])=>`<button type="button" role="tab" data-a="tab" data-id="${k}" aria-selected="${tab===k}">${n}<b>${k==='alla'?all.length:all.filter(x=>loc(x)===k).length}</b></button>`).join('');
+ const old=all.filter(x=>loc(x)==='frys'&&diff(t,x.frz||x.bought)>=90);
+ $('fzn').innerHTML=old.length&&(tab==='alla'||tab==='frys')?`<div class="note fz"><span><b>Glöm inte frysen:</b> ${old.map(x=>esc(x.name)+' ('+dur(diff(t,x.frz||x.bought))+')').join(', ')} har legat där länge. Planera in ${old.length>1?'dem':'den'} i veckans mat.</span></div>`:'';
+ const h=tab==='alla'?all:all.filter(x=>loc(x)===tab);
+ if(!h.length){$('list').innerHTML=`<p class="sub">${all.length?'Inget registrerat här.':'Inget registrerat hemma. Lägg in ett kvitto eller inventera till höger.'}</p>`;return}
+ const g=[['Ät först','var(--tom)',0],['Snart','var(--but)',1],['Håller ett tag','var(--ok)',2]];
+ $('list').innerHTML=g.map(([n,c,u])=>{const r=h.filter(x=>urg(x)===u);if(!r.length)return'';
+  return `<div class="grp"><h3><i style="background:${c}"></i>${n} <span class="sub">(${r.length})</span></h3>`+r.map(x=>{const L=loc(x),fz=L==='frys',id=esc(x.id);
+   const sub=[esc(CATS[x.cat][0]),tab==='alla'?LOCS[L]:'',fz?(diff(t,x.frz||x.bought)<1?'infryst idag':'i frysen '+dur(diff(t,x.frz||x.bought))):'köpt '+dlab(x.bought),'bäst före '+dlab(x.exp)].filter(Boolean).join(' · ');
+   const extra=fz?`<button class="sm" data-a="thaw" data-id="${id}">Tina</button>`:NOFRZ.includes(x.cat)?'':`<button class="sm" data-a="frz" data-id="${id}">Frys in</button>`;
+   return `<div class="row">${tag(x)}<div><div class="nm">${esc(x.name)}${x.qty>1?' <span class="sub">× '+x.qty+'</span>':''}</div><div class="sub">${sub}</div></div><div class="acts"><button class="sm" data-a="eat" data-id="${id}">Åt upp</button><button class="sm bad" data-a="waste" data-id="${id}">Slängde</button>${extra}<button class="sm" data-a="ed" data-id="${id}" aria-label="Ändra ${esc(x.name)}">Ändra</button></div>${editing===x.id?`<form class="edit" data-id="${id}"><div><label for="ee">Bäst före</label><br><input id="ee" type="date" value="${esc(x.exp)}"></div><div><label for="eq">Antal</label><br><input id="eq" type="number" min="1" value="${x.qty}" style="width:5em"></div><div><label for="el">Förvaras</label><br><select id="el">${locOpts(L)}</select></div><button class="pri sm" type="submit">Spara</button><button class="sm bad" type="button" data-a="del" data-id="${id}">Ta bort</button></form>`:''}</div>`}).join('')+'</div>'}).join('');
+}
+let per='v',sel=null;
+const MONF=['januari','februari','mars','april','maj','juni','juli','augusti','september','oktober','november','december'];
+const pStart=d=>per==='v'?mon(d):d.slice(0,8)+'01';
+const pEnd=a=>{if(per==='v')return addD(a,7);const d=pd(a);d.setMonth(d.getMonth()+1);return ds(d)};
+const pLab=(a,long)=>{if(per==='v')return 'v. '+wk(a);const d=pd(a),y=d.getFullYear()!==pd(today()).getFullYear()?' '+d.getFullYear():'';return (long?MONF:MON)[d.getMonth()]+y};
+const qty=l=>l.reduce((s,x)=>s+(+x.qty||1),0),sum=l=>l.reduce((s,x)=>s+(+x.price||0),0);
+function stats(a,e){
+ const rc=S.receipts.filter(r=>r.date>=a&&r.date<e),ids=new Set(rc.map(r=>r.id)),its=S.items.filter(x=>x.rid&&ids.has(x.rid)),w=S.items.filter(x=>x.st==='w'&&x.out>=a&&x.out<e);
+ return{a,rc,its,n:rc.length,q:qty(its),k:rc.reduce((s,r)=>s+(+r.total||0),0),wq:qty(w),wk:sum(w)};
+}
+function rCost(){
+ const t=today(),ps=[];let a=pStart(t);for(let i=0;i<(per==='v'?8:6);i++){ps.unshift(a);a=pStart(addD(a,-1))}
+ if(!ps.includes(sel))sel=ps[ps.length-1];
+ const v=ps.map(a=>stats(a,pEnd(a))),mx=Math.max(1,...v.map(o=>o.k));
+ $('per').innerHTML=[['v','Per vecka'],['m','Per månad']].map(([k,n])=>`<button type="button" role="tab" data-a="pv" data-id="${k}" aria-selected="${per===k}">${n}</button>`).join('');
+ $('pth').textContent=per==='v'?'Vecka':'Månad';
+ $('bars').innerHTML=v.map(o=>`<button type="button" class="b" data-a="ps" data-id="${o.a}" aria-pressed="${o.a===sel}"><span class="sub">${pLab(o.a)}</span><div class="track"><div class="k" style="width:${o.k/mx*100}%"></div><div class="w" style="width:${Math.min(o.wk,o.k||o.wk)/mx*100}%"></div></div><span style="text-align:right;white-space:nowrap">${kr(o.k)}</span></button>`).join('');
+ $('sum').innerHTML=v.slice().reverse().map(o=>`<tr><td data-l="${per==='v'?'Vecka':'Månad'}">${pLab(o.a,1)}</td><td class="r" data-l="Inköp">${o.n}</td><td class="r" data-l="Varor">${o.q}</td><td class="r" data-l="Kostnad">${kr(o.k)}</td><td class="r" data-l="Slängt">${o.wq}</td><td class="r" data-l="Slängt kr">${kr(o.wk)}</td></tr>`).join('');
+ const S0=v.find(o=>o.a===sel),cur=S0.a===ps[ps.length-1],L=pLab(S0.a,1);
+ const prev=v.slice(0,-1).filter(o=>o.n),avg=prev.length?prev.reduce((s,o)=>s+o.k,0)/prev.length:0;
+ $('lede').textContent=`${cur?(per==='v'?'Den här veckan':'Den här månaden'):'Under '+L}: ${S0.n} ${S0.n===1?'inköp':'inköp'}, ${S0.q} varor för ${kr(S0.k)}`+(S0.wk>0?`, varav mat för ${kr(S0.wk)} slängts.`:', inget slängt.')+(avg?` Snittet för ${per==='v'?'en vecka':'en månad'} med inköp är ${kr(avg)}.`:'');
+ $('cath').textContent='Vad som köptes '+(per==='v'?'under '+L:'i '+L);
+ const g={};S0.its.forEach(x=>{g[x.cat]=g[x.cat]||{q:0,k:0};g[x.cat].q+=+x.qty||1;g[x.cat].k+=x.price});
+ const cs=Object.entries(g).sort((a,b)=>b[1].k-a[1].k),cm=Math.max(1,...cs.map(c=>c[1].k));
+ $('cats').innerHTML=cs.length?cs.map(([c,o])=>`<div class="cb"><span>${esc(CATS[c]?.[0]||c)}</span><div><div class="bar" style="width:${o.k/cm*100}%"></div></div><span class="r">${o.q} st</span><span class="r">${kr(o.k)}</span></div>`).join(''):'<p class="sub">Inga kvitton under den här perioden.</p>';
+ const n={};S0.its.forEach(x=>{const k=x.name.toLowerCase();n[k]=n[k]||{n:x.name,q:0,k:0};n[k].q+=+x.qty||1;n[k].k+=x.price});
+ const tb=Object.values(n).sort((a,b)=>b.q-a.q||b.k-a.k).slice(0,8);
+ $('topb').innerHTML=tb.length?tb.map(o=>`<tr><td>${esc(o.n)}</td><td class="r">${o.q}</td><td class="r">${kr(o.k)}</td></tr>`).join(''):'<tr><td colspan="3" class="sub">Inget köpt under perioden.</td></tr>';
+ const w={};S.items.filter(x=>x.st==='w').forEach(x=>{const k=x.name.toLowerCase();w[k]=w[k]||{n:x.name,c:0,k:0};w[k].c+=+x.qty||1;w[k].k+=x.price});
+ const top=Object.values(w).sort((a,b)=>b.c-a.c||b.k-a.k).slice(0,6);
+ $('waste').innerHTML=top.length?top.map(o=>`<tr><td>${esc(o.n)}</td><td class="r">${o.c}</td><td class="r">${kr(o.k)}</td></tr>`).join(''):'<tr><td colspan="3" class="sub">Inget slängt ännu.</td></tr>';
+ $('hist').innerHTML=S.receipts.slice().sort((a,b)=>a.date<b.date?1:-1).map(r=>`<tr><td data-l="Datum">${dlab(r.date)}</td><td data-l="Butik">${esc(r.store||'–')}</td><td class="r" data-l="Varor">${qty(S.items.filter(x=>x.rid===r.id))}</td><td class="r" data-l="Summa">${kr(r.total)}</td></tr>`).join('')||'<tr><td colspan="4" class="sub">Inga kvitton än.</td></tr>';
+}
+function rAns(){
+ const q=$('q').value.trim().toLowerCase(),a=$('ans');
+ if(!q){a.textContent='';return}
+ const t=today(),h=home().filter(x=>x.name.toLowerCase().includes(q));
+ if(h.length){const n=h.reduce((s,x)=>s+x.qty,0);
+  a.innerHTML=`<b>Ja, ${n} st hemma:</b> `+h.map(x=>{const d=diff(x.exp,t);return esc(x.name)+(x.qty>1?' ×'+x.qty:'')+' ('+(loc(x)==='frys'?'i frysen, ':'')+(d<0?'har gått ut':d===0?'går ut idag':'går ut om '+d+(d===1?' dag':' dagar'))+')'}).join(', ')+'. Behöver du verkligen köpa mer?';return}
+ const last=S.items.filter(x=>x.name.toLowerCase().includes(q)).sort((a,b)=>a.bought<b.bought?1:-1)[0];
+ a.innerHTML=`<span class="no">Nej, inget hemma som matchar "${esc(q)}".</span>`+(last?` Senast köpt ${dlab(last.bought)}${last.st==='w'?', och då slängdes det':''}.`:'');
+}
+function render(){rNums();rList();rShop();rCost();rAns()}
+
+document.addEventListener('click',e=>{
+ const b=e.target.closest('[data-a]');if(!b)return;
+ const a=b.dataset.a;
+ if(a==='tab'){tab=b.dataset.id;editing=null;rList();return}
+ if(a==='pv'){per=b.dataset.id;sel=null;rCost();return}
+ if(a==='ps'){sel=b.dataset.id;rCost();return}
+ if(a==='lt'||a==='lx'){const l=S.list.find(i=>i.id===b.dataset.id);if(!l)return;if(a==='lt'){l.done=!l.done;save()}else act(l.name+' borttagen från listan',()=>{S.list=S.list.filter(i=>i!==l)});return}
+ if(a==='sg'){addList(b.dataset.id,1);return}
+ if(a==='clr'){S={items:[],receipts:[],list:[]};editing=null;save();return}
+ const x=S.items.find(i=>i.id===b.dataset.id);
+ if(!x)return;
+ if(a==='ed'){editing=editing===x.id?null:x.id;rList();return}
+ if(a==='del'){act(x.name+' borttagen',()=>{S.items=S.items.filter(i=>i!==x);editing=null});return}
+ if(a==='frz'){act(x.name+' infryst',()=>{x.loc='frys';x.frz=today();x.exp=addD(today(),FZ[x.cat]||90)});return}
+ if(a==='thaw'){act(x.name+' flyttad till kylen',()=>{x.loc='kyl';delete x.frz;x.exp=addD(today(),Math.min(2,CATS[x.cat][1]))});return}
+ const st=a==='eat'?'e':'w';
+ act(x.name+(st==='e'?' markerad som uppäten':' markerad som slängd'),()=>{
+  if(x.qty>1){const p=x.price/x.qty;x.qty--;x.price=+(x.price-p).toFixed(2);S.items.push({...x,id:uid(),qty:1,price:+p.toFixed(2),st,out:today()})}
+  else{x.st=st;x.out=today()}
+ });
+});
+document.addEventListener('submit',e=>{
+ const f=e.target.closest('form.edit');if(!f)return;e.preventDefault();
+ const x=S.items.find(i=>i.id===f.dataset.id);if(!x)return;
+ const ex=f.querySelector('#ee').value,q=Math.max(1,+f.querySelector('#eq').value||1),l=f.querySelector('#el').value;
+ act(x.name+' uppdaterad',()=>{const ex0=x.exp;if(q!==x.qty){x.price=+(x.price/x.qty*q).toFixed(2);x.qty=q}if(LOCS[l]&&l!==loc(x)){const same=!ex||ex===ex0;x.loc=l;if(l==='frys'){x.frz=today();if(same)x.exp=addD(today(),FZ[x.cat]||90)}else{delete x.frz;if(same)x.exp=addD(today(),Math.min(2,CATS[x.cat][1]))}}else if(ex)x.exp=ex;if(ex&&ex!==ex0)x.exp=ex;editing=null});
+});
+$('undo').onclick=()=>{if(!undoSnap)return;const o=JSON.parse(undoSnap);S.items=o.items;S.receipts=o.receipts;S.list=o.list||[];undoSnap=null;$('toast').style.display='none';save()};
+$('askf').onsubmit=e=>{e.preventDefault();rAns()};
+$('q').oninput=rAns;
+
+const catOpts=v=>Object.entries(CATS).map(([k,[n]])=>`<option value="${k}"${k===v?' selected':''}>${n}</option>`).join('');
+$('mc').innerHTML=catOpts('mejeri');
+$('ml').innerHTML=locOpts('kyl');
+$('mc').onchange=()=>{$('ml').value=defLoc($('mc').value)};
+$('man').onsubmit=e=>{e.preventDefault();
+ const n=$('mn').value.trim();if(!n)return;const c=$('mc').value,l=$('ml').value,t=today(),q=Math.max(1,+$('mq').value||1),p=+$('mp').value||0;
+ const days=l==='frys'?(FZ[c]||180):CATS[c][1];
+ act(n+' tillagd',()=>{clearEx();const rid=p?uid():null;S.items.push({id:uid(),rid,name:n,cat:c,loc:l,qty:q,price:p,bought:t,exp:$('me').value||addD(t,days),st:'h',out:null});if(rid)S.receipts.push({id:rid,date:t,store:'Inlagt för hand',total:p})});
+ $('man').reset();$('mq').value=1;$('ml').value='kyl';
+};
+
+const CATL=`cat är en av: ${Object.keys(CATS).join(', ')}. Icke-mat (tvättmedel, papper o.d.) får cat "ovrigt".
+loc är var varan förvaras: kyl, frys eller skafferi.`;
+const P={rcpt:`Du läser ett kvitto från en svensk matbutik. Svara ENBART med JSON, ingen annan text:
+{"store":"butikens namn eller null","date":"ÅÅÅÅ-MM-DD eller null","items":[{"name":"kort vardagligt namn, t.ex. Mellanmjölk 1,5 l","qty":1,"price":18.90,"cat":"mejeri","loc":"kyl","days":7}]}
+${CATL} Frysta varor på kvittot får loc "frys".
+price = vad raden kostade totalt i kronor efter rabatt (dra av rabattrader från varan de gäller).
+qty = antal förpackningar; viktvaror räknas som 1.
+days = rimlig hållbarhet i dagar från köpdagen vid rätt förvaring (färsk fisk 2, färs 2, kyckling 3, mjölk 7, yoghurt 10, ost 30, bröd 4, sallad 5, bananer 5, äpplen 21, konserver och torrvaror 365, fryst 180).
+Hoppa över pant, bärkassar, rabattrader, moms och summarader.`,
+inv:`Lista matvarorna som finns hemma hos en svensk familj, utifrån en bild på kyl, frys eller skafferi och/eller en text. Svara ENBART med JSON, ingen annan text:
+{"items":[{"name":"kort vardagligt namn","qty":1,"cat":"mejeri","loc":"kyl","days":5}]}
+${CATL} Står det t.ex. "i frysen" i texten, eller är bilden tagen i en frys, är loc "frys".
+qty = antal förpackningar (t.ex. "6 ägg" är 1 förpackning ägg om inget annat sägs; "mjölk 2" är 2).
+days = uppskattat antal dagar kvar tills varan bör ätas. Syns ett bäst före-datum, räkna från det (i dag är ${today()}). Annars anta att varan redan stått ett tag: ungefär halva den vanliga hållbarheten (frysvaror ungefär 90 dagar kvar, torrvaror 180).
+Ta bara med varor du faktiskt ser eller som nämns. Gissa inte vad som finns i förpackningar utan synlig etikett.`};
+const IDS={rcpt:['img','txt','read','rst','rv'],inv:['iimg','itxt','iread','irst','iv']};
+const photos={rcpt:[],inv:[]};
+function rThumbs(m){
+ const l=photos[m];
+ $('th-'+m).innerHTML=l.map((f,i)=>`<div class="th"><img src="${f.u}" alt="Foto ${i+1}"><span>Del ${i+1}</span><button type="button" data-rm="${m}" data-i="${i}" aria-label="Ta bort foto ${i+1}">×</button></div>`).join('');
+ $(IDS[m][0]+'-l').textContent=l.length?'Ta ett foto till':(m==='rcpt'?'Fota kvittot':'Fota');
+ $(IDS[m][3]).textContent=l.length?(l.length===1?'1 foto':l.length+' foton')+' klart att läsa.':'';
+}
+function addPhotos(m,list){
+ [...list].filter(f=>/^image\//.test(f.type)).forEach(f=>{const o={f,u:URL.createObjectURL(f)};photos[m].push(o)});
+ rThumbs(m);
+}
+['rcpt','inv'].forEach(m=>{const a=IDS[m][0];$(a).onchange=e=>{addPhotos(m,e.target.files);e.target.value=''};$(a+'p').onchange=e=>{addPhotos(m,e.target.files);e.target.value=''}});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-rm]');if(!b)return;const m=b.dataset.rm,i=+b.dataset.i;const o=photos[m].splice(i,1)[0];if(o)URL.revokeObjectURL(o.u);rThumbs(m)});
+function shrink(o){
+ return new Promise(res=>{const im=new Image();im.onload=()=>{try{const k=Math.min(1,2000/Math.max(im.naturalWidth,im.naturalHeight));if(k===1&&o.f.size<1.5e6){res(o.f);return}
+  const c=document.createElement('canvas');c.width=Math.round(im.naturalWidth*k);c.height=Math.round(im.naturalHeight*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);
+  c.toBlob(b=>res(b||o.f),'image/jpeg',.85)}catch(e){res(o.f)}};im.onerror=()=>res(o.f);im.src=o.u});
+}
+async function readIt(mode){
+ const [im,tx,bt,st]=IDS[mode],fs=photos[mode],txt=$(tx).value.trim(),rs=$(st);
+ if(!fs.length&&!txt){rs.textContent=mode==='rcpt'?'Fota kvittot först.':'Ta ett foto eller skriv vad som finns först.';return}
+ if(!sample){rs.innerHTML='<span class="err">Inläsning fungerar inte i den här vyn. Lägg till varor för hand.</span>';return}
+ try{
+  const opt={modelTier:'default'};
+  if(fs.length){const l=await sample.limits?.();if(l&&!l.images){rs.innerHTML='<span class="err">Bilder kan inte läsas här. Skriv in texten i stället.</span>';return}rs.textContent='Förbereder bilderna …';opt.images=await Promise.all(fs.map(shrink))}
+  $(bt).disabled=true;rs.textContent='Läser …';
+  const multi=fs.length>1?(mode==='rcpt'?`\n\nDe ${fs.length} bilderna är delar av SAMMA kvitto, i ordning uppifrån och ned. De kan överlappa: räkna inte en rad två gånger om den syns på två bilder.`:`\n\nDe ${fs.length} bilderna visar olika delar av hemmet. Räkna inte samma förpackning två gånger om den syns på flera bilder.`):'';
+  const r=await sample(P[mode]+multi+(txt?'\n\nText:\n'+txt:''),opt);
+  const m=String(r.text||'').match(/\{[\s\S]*\}/);if(!m)throw{message:'Hittade inga varor.'};
+  const o=JSON.parse(m[0]);
+  parsed={mode,store:String(o.store||''),date:/^\d{4}-\d\d-\d\d$/.test(o.date||'')&&o.date<=today()?o.date:today(),items:(Array.isArray(o.items)?o.items:[]).map(i=>{const cat=CATS[i.cat]?i.cat:'ovrigt';return{name:String(i.name||'').slice(0,60),qty:Math.max(1,Math.round(+i.qty||1)),price:+i.price||0,cat,loc:LOCS[i.loc]?i.loc:defLoc(cat),days:Math.max(1,Math.round(+i.days||CATS[cat][1]))}}).filter(i=>i.name)};
+  if(!parsed.items.length)throw{message:'Hittade inga varor.'};
+  rs.textContent='';rReview();
+ }catch(e){rs.innerHTML='<span class="err">'+esc(e?.code==='rate_limited'?'För många försök, vänta en stund.':e?.code==='not_granted'?'Du behöver godkänna att Claude läser in det.':(e?.message||'Kunde inte läsa in det.'))+'</span>'}
+ finally{$(bt).disabled=false}
+}
+$('read').onclick=()=>readIt('rcpt');
+$('iread').onclick=()=>readIt('inv');
+function rReview(){
+ $('rv').innerHTML='';$('iv').innerHTML='';
+ const p=parsed;if(!p)return;
+ const inv=p.mode==='inv',box=$(IDS[p.mode][4]),tot=p.items.reduce((s,i)=>s+i.price,0);
+ box.innerHTML=`<h3>Stämmer det här?</h3>${inv?'':`<div class="f2"><div><label class="fl" for="rs">Butik</label><input id="rs" value="${esc(p.store)}"></div><div><label class="fl" for="rd">Datum</label><input id="rd" type="date" value="${esc(p.date)}"></div></div>`}
+ <div class="scroll"><table class="stack"><thead><tr><th>Hem</th><th>Vara</th><th>Antal</th>${inv?'':'<th>Kr</th>'}<th>Typ</th><th>Var</th><th>${inv?'Dagar kvar':'Dagar'}</th></tr></thead><tbody>${p.items.map(i=>`<tr><td data-l="Med i hemmet"><input type="checkbox" class="k" ${i.cat==='ovrigt'?'':'checked'} style="width:22px;height:22px"></td><td data-l="Vara"><input class="n" value="${esc(i.name)}"></td><td data-l="Antal"><input class="q" type="number" min="1" value="${i.qty}"></td>${inv?'':`<td data-l="Kr"><input class="p" type="number" step="0.01" value="${i.price}"></td>`}<td data-l="Typ"><select class="c">${catOpts(i.cat)}</select></td><td data-l="Förvaras"><select class="l">${locOpts(i.loc)}</select></td><td data-l="${inv?'Dagar kvar':'Håller (dagar)'}"><input class="d" type="number" min="1" value="${i.days}"></td></tr>`).join('')}</tbody></table></div>
+ <p class="sub" style="margin:10px 0">${p.items.length} varor${inv?'':', '+kr(tot)+'. Avbockade varor räknas i kostnaden men läggs inte i hemmet'}.</p>
+ <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="pri" type="button" id="rok">${inv?'Lägg in i hemmet':'Spara kvittot'}</button><button type="button" id="rno">Avbryt</button></div>`;
+ box.querySelectorAll('select.l').forEach(s=>s.onchange=()=>{const tr=s.closest('tr');if(s.value==='frys')tr.querySelector('.d').value=FZ[tr.querySelector('.c').value]||180});
+ $('rno').onclick=()=>{parsed=null;rReview()};
+ $('rok').onclick=()=>{
+  const date=inv?today():($('rd').value||today()),store=inv?'':$('rs').value.trim(),rid=inv?null:uid();
+  const rows=[...box.querySelectorAll('tbody tr')].map(tr=>({keep:tr.querySelector('.k').checked,name:tr.querySelector('.n').value.trim(),qty:Math.max(1,+tr.querySelector('.q').value||1),price:+(tr.querySelector('.p')?.value)||0,cat:tr.querySelector('.c').value,loc:tr.querySelector('.l').value,days:Math.max(1,+tr.querySelector('.d').value||7)})).filter(r=>r.name&&(r.keep||!inv));
+  act(inv?rows.length+' varor inlagda':'Kvitto sparat',()=>{clearEx();
+   if(!inv)S.receipts.push({id:rid,date,store,total:+rows.reduce((s,r)=>s+r.price,0).toFixed(2)});
+   rows.forEach(r=>S.items.push({id:uid(),rid,name:r.name,cat:r.cat,loc:LOCS[r.loc]?r.loc:defLoc(r.cat),qty:r.qty,price:r.price,bought:date,exp:addD(date,r.days),st:r.keep?'h':'e',out:r.keep?null:date}));
+  });
+  const ids=IDS[p.mode];parsed=null;rReview();photos[p.mode].forEach(f=>URL.revokeObjectURL(f.u));photos[p.mode]=[];rThumbs(p.mode);$(ids[1]).value='';
+ };
+}
+
+const lmatch=(n,q)=>{n=n.toLowerCase();q=q.toLowerCase().trim();return !!q&&(n.includes(q)||q.includes(n.split(/[ ,]/)[0]))};
+function addList(n,q){n=String(n).trim();if(!n)return;n=n[0].toUpperCase()+n.slice(1);const ex=S.list.find(l=>l.name.toLowerCase()===n.toLowerCase()&&!l.done);
+ if(ex){ex.qty+=q;save()}else{S.list.push({id:uid(),name:n,qty:q,done:false});save()}}
+function suggest(){
+ const t=today(),lim=addD(t,-120),g={};
+ S.items.filter(x=>x.rid&&x.bought>=lim).forEach(x=>{const k=x.name.toLowerCase();g[k]=g[k]||{n:x.name,d:new Set()};g[k].d.add(x.bought)});
+ const h=home();
+ return Object.values(g).map(o=>{const d=[...o.d].sort(),c=d.length;return{n:o.n,c,last:d[c-1],iv:c>1?Math.max(1,Math.round(diff(d[c-1],d[0])/(c-1))):0}})
+  .filter(o=>o.c>=2&&!h.some(x=>x.name.toLowerCase()===o.n.toLowerCase())&&!S.list.some(l=>!l.done&&lmatch(o.n,l.name))&&diff(t,o.last)>=o.iv*0.7)
+  .sort((a,b)=>b.c-a.c).slice(0,8);
+}
+function rShop(){
+ const t=today(),h=home(),open=S.list.filter(l=>!l.done).length;
+ $('jump').textContent=open?`Inköpslista (${open} kvar)`:'Inköpslista';
+ const L=S.list.slice().sort((a,b)=>a.done-b.done);
+ $('shop').innerHTML=L.length?L.map(l=>{
+  const m=h.filter(x=>lmatch(x.name,l.name)),w=S.items.filter(x=>x.st==='w'&&x.out>=addD(t,-60)&&lmatch(x.name,l.name)).length;
+  let hint='';
+  if(m.length){const n=m.reduce((s,x)=>s+x.qty,0),d=Math.min(...m.map(x=>diff(x.exp,t)));hint+=`<div class="hint h">Finns hemma: ${n} st${d<0?', har gått ut':', går ut om '+d+(d===1?' dag':' dagar')}${m.some(x=>loc(x)==='frys')?' (frysen)':''}</div>`}
+  if(w)hint+=`<div class="hint w">Har slängts ${w} ${w===1?'gång':'gånger'} senaste 2 månaderna – köp mindre?</div>`;
+  return `<div class="li${l.done?' done':''}"><input type="checkbox" data-a="lt" data-id="${esc(l.id)}" ${l.done?'checked':''} aria-label="Bocka av ${esc(l.name)}"><div><div class="nm">${esc(l.name)}${l.qty>1?' <span class="sub">× '+l.qty+'</span>':''}</div>${l.done?'':hint}</div><button type="button" data-a="lx" data-id="${esc(l.id)}" aria-label="Ta bort ${esc(l.name)}">×</button></div>`}).join(''):'<p class="sub">Listan är tom. Skriv en vara ovan eller välj bland förslagen.</p>';
+ const sg=suggest();
+ $('sugg').innerHTML=sg.length?sg.map(o=>`<div class="sg"><div><div class="nm">${esc(o.n)}</div><div class="sub">Köps ungefär var ${o.iv}:e dag, senast ${dlab(o.last)}. Finns inte hemma.</div></div><button type="button" class="sm" data-a="sg" data-id="${esc(o.n)}">Lägg till</button></div>`).join(''):'<p class="sub">Inga förslag just nu. Förslagen blir bättre ju fler kvitton ni lägger in.</p>';
+}
+$('lf').onsubmit=e=>{e.preventDefault();addList($('ln').value,Math.max(1,+$('lq').value||1));$('ln').value='';$('lq').value=1;$('ln').focus()};
+$('ln').oninput=()=>{const q=$('ln').value;const m=q.trim().length>1?home().filter(x=>lmatch(x.name,q)):[];$('ln').title=m.length?'Finns hemma':''};
+$('lclr').onclick=()=>{if(!S.list.some(l=>l.done))return;act('Avbockade borttagna',()=>{S.list=S.list.filter(l=>!l.done)})};
+$('lcopy').onclick=async()=>{const txt=S.list.filter(l=>!l.done).map(l=>'- '+l.name+(l.qty>1?' ×'+l.qty:'')).join('\n');
+ try{await navigator.clipboard.writeText(txt||'(tom lista)');$('tmsg').textContent='Listan kopierad'}catch(e){$('tmsg').textContent='Kunde inte kopiera här'}
+ undoSnap=null;$('toast').style.display='flex';$('undo').style.display='none';clearTimeout(tt);tt=setTimeout(()=>{$('toast').style.display='none';$('undo').style.display=''},3000)};
+
+let dl=null;
+const loadX=()=>window.XLSX?Promise.resolve():new Promise((res,rej)=>{const sc=document.createElement('script');sc.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';sc.onload=res;sc.onerror=rej;document.head.appendChild(sc)});
+function sheets(){
+ const t=today(),ST={h:'Hemma',e:'Uppäten',w:'Slängd'},rs=Object.fromEntries(S.receipts.map(r=>[r.id,r]));
+ const kv=[['Datum','Butik','Antal varor','Summa (kr)'],...S.receipts.slice().sort((a,b)=>a.date<b.date?-1:1).map(r=>[r.date,r.store||'',qty(S.items.filter(x=>x.rid===r.id)),+(+r.total||0).toFixed(2)])];
+ const va=[['Vara','Typ','Förvaras','Antal','Pris (kr)','Köpt','Bäst före','Status','Uppäten/slängd datum','Butik','Inköp'],...S.items.slice().sort((a,b)=>a.bought<b.bought?-1:1).map(x=>[x.name,CATS[x.cat]?.[0]||'',LOCS[loc(x)],x.qty,+x.price.toFixed(2),x.bought,x.exp,ST[x.st]||'',x.out||'',rs[x.rid]?.store||'',x.rid?'Ja':'Nej (inventerad)'])];
+ const first=S.receipts.concat(S.items.filter(x=>x.out).map(x=>({date:x.out}))).reduce((m,r)=>r.date<m?r.date:m,t);
+ const row=(lab,a,e)=>{const o=stats(a,e);return[lab,a,o.n,o.q,+o.k.toFixed(2),o.wq,+o.wk.toFixed(2)]};
+ const hd=x=>[x,'Från','Inköp','Varor','Kostnad (kr)','Slängt (st)','Slängt (kr)'];
+ const wv=[hd('Vecka')];for(let a=mon(first);a<=t;a=addD(a,7))wv.push(row('v. '+wk(a)+' '+pd(a).getFullYear(),a,addD(a,7)));
+ const mv=[hd('Månad')];for(let a=first.slice(0,8)+'01';a<=t;){const d=pd(a);d.setMonth(d.getMonth()+1);const e=ds(d);mv.push(row(MONF[pd(a).getMonth()]+' '+pd(a).getFullYear(),a,e));a=e}
+ const g={};S.items.filter(x=>x.rid).forEach(x=>{const k=x.cat;g[k]=g[k]||[0,0,0,0];g[k][0]+=x.qty;g[k][1]+=x.price;if(x.st==='w'){g[k][2]+=x.qty;g[k][3]+=x.price}});
+ const ty=[['Typ','Köpt (st)','Köpt (kr)','Slängt (st)','Slängt (kr)'],...Object.entries(g).sort((a,b)=>b[1][1]-a[1][1]).map(([k,v])=>[CATS[k]?.[0]||k,v[0],+v[1].toFixed(2),v[2],+v[3].toFixed(2)])];
+ const il=[['Vara','Antal','Avbockad'],...S.list.map(l=>[l.name,l.qty,l.done?'Ja':'Nej'])];
+ return [['Kvitton',kv],['Varor',va],['Per vecka',wv],['Per månad',mv],['Per typ',ty],['Inköpslista',il]];
+}
+$('xl').onclick=async()=>{
+ const st=$('xst');
+ if(!dl){st.textContent='Nedladdning fungerar inte i den här vyn. Öppna appen i webbläsaren på datorn.';return}
+ try{st.textContent='Skapar filen …';await loadX();
+  const wb=XLSX.utils.book_new();
+  sheets().forEach(([n,rows])=>{const ws=XLSX.utils.aoa_to_sheet(rows);ws['!cols']=rows[0].map((_,i)=>({wch:Math.min(40,Math.max(10,...rows.map(r=>String(r[i]??'').length+2)))}));XLSX.utils.book_append_sheet(wb,ws,n)});
+  const out=XLSX.write(wb,{bookType:'xlsx',type:'array'});
+  await dl.save({filename:'matkollen-'+today()+'.xlsx',data:new Blob([out])});
+  st.textContent='Filen är sparad.'+(S.ex?' Den innehåller exempeldata.':'');
+ }catch(e){st.textContent=e?.code==='declined'?'Nedladdningen avbröts.':e?.code==='host_unavailable'?'Appen kan inte spara filer här. Öppna den i webbläsaren på datorn.':e?.code==='rate_limited'?'Vänta en stund och försök igen.':'Kunde inte skapa filen.'}
+};
+
+let recs=[],recHome=[],cooking=null;
+$('rf').onsubmit=async e=>{e.preventDefault();
+ const st=$('rst2');
+ if(!sample){st.textContent='Receptförslag fungerar inte i den här vyn.';return}
+ const h=home().slice(0,90);if(!h.length){st.textContent='Det finns inga varor registrerade hemma ännu.';return}
+ recHome=h;const t=today();
+ const lines=h.map((x,i)=>`${i}: ${x.name} (${x.qty} st, ${CATS[x.cat][0]}, ${LOCS[loc(x)]}, ${(d=>d<0?'har gått ut':'går ut om '+d+' dagar')(diff(x.exp,t))})`).join('\n');
+ const prompt=`Du är en hemkock i Sverige. Föreslå 3 olika middagsrecept för en familj, baserat på vad som finns hemma.
+Viktigast: använd varor som snart går ut (lägst antal dagar) och undvik att det behöver handlas mycket. Varor som "har gått ut" ska du inte använda.
+Personer: ${+$('rp').value||4}. Tid: ${$('rt').value}. Önskemål: ${$('rw').value.trim()||'inga'}.
+Anta att salt, peppar, matolja, smör, vetemjöl, socker och vanliga torkade kryddor finns hemma.
+Frysvaror går att använda men behöver tinas; nämn det i stegen.
+
+Varor hemma (nummer: vara):
+${lines}
+
+Svara ENBART med JSON, ingen annan text:
+{"recipes":[{"title":"Rättens namn","minutes":30,"why":"en kort mening om varför, t.ex. vilka varor som räddas","uses":[0,3],"missing":[{"name":"Crème fraiche","qty":1}],"ingredients":["400 g kycklingfilé","2 dl crème fraiche"],"steps":["Steg 1 …","Steg 2 …"]}]}
+uses = numren på varorna hemma som används. missing = det som behöver köpas (tomt om inget saknas). Skriv på svenska, korta tydliga steg.`;
+ $('rgo').disabled=true;st.textContent='Claude letar recept …';$('recs').innerHTML='';
+ try{const r=await sample(prompt,{modelTier:'default'});
+  const m=String(r.text||'').match(/\{[\s\S]*\}/);if(!m)throw{message:'Fick inga recept.'};
+  const o=JSON.parse(m[0]),A=v=>Array.isArray(v)?v:[];
+  recs=A(o.recipes).slice(0,4).map(x=>({title:String(x.title||'Recept').slice(0,80),min:Math.max(0,Math.round(+x.minutes||0)),why:String(x.why||'').slice(0,240),uses:[...new Set(A(x.uses).map(Number).filter(i=>Number.isInteger(i)&&recHome[i]))],missing:A(x.missing).map(i=>({name:String(i?.name||i||'').slice(0,50),qty:Math.max(1,Math.round(+i?.qty||1))})).filter(i=>i.name),ing:A(x.ingredients).map(String).slice(0,25),steps:A(x.steps).map(String).slice(0,15)}));
+  if(!recs.length)throw{message:'Fick inga recept.'};
+  cooking=null;st.textContent='';rRecs();
+ }catch(e){st.textContent=e?.code==='rate_limited'?'För många försök, vänta en stund.':e?.code==='not_granted'?'Du behöver godkänna att Claude föreslår recept.':(e?.message||'Kunde inte hämta recept.')}
+ finally{$('rgo').disabled=false}
+};
+function rRecs(){
+ const t=today();
+ $('recs').innerHTML=recs.map((r,n)=>{
+  const u=r.uses.map(i=>recHome[i]).filter(x=>x&&x.st==='h');
+  return `<article class="rc"><h3>${esc(r.title)}</h3><div class="sub">${r.min?r.min+' min':''}</div>${r.why?`<p class="why">${esc(r.why)}</p>`:''}
+  ${u.length?`<div><div class="sub">Från hemma</div><div class="chips">${u.map(x=>`<span class="chip${urg(x)===0?' u':''}">${esc(x.name)}</span>`).join('')}</div></div>`:''}
+  <div><div class="sub">Behöver köpas</div><div class="chips">${r.missing.length?r.missing.map(m=>`<span class="chip s">${esc(m.name)}${m.qty>1?' ×'+m.qty:''}</span>`).join(''):'<span class="chip">Inget, allt finns hemma</span>'}</div></div>
+  <details><summary>Ingredienser och gör så här</summary><ul>${r.ing.map(i=>`<li>${esc(i)}</li>`).join('')}</ul><ol>${r.steps.map(i=>`<li>${esc(i)}</li>`).join('')}</ol></details>
+  ${cooking===n?`<div class="used"><div class="sub">Bocka i det som gick åt:</div>${u.map(x=>`<label><input type="checkbox" class="uc" value="${esc(x.id)}" checked>${esc(x.name)}${x.qty>1?' (1 av '+x.qty+')':''}</label>`).join('')||'<p class="sub">Inga varor hemifrån.</p>'}<div class="bt" style="margin-top:8px"><button type="button" class="pri sm" data-r="done" data-n="${n}">Markera som uppätet</button><button type="button" class="sm" data-r="cancel">Avbryt</button></div></div>`:''}
+  <div class="bt">${r.missing.length?`<button type="button" class="sm" data-r="buy" data-n="${n}">Lägg saknade i inköpslistan</button>`:''}<button type="button" class="sm" data-r="cook" data-n="${n}">Vi lagade den</button></div></article>`}).join('');
+}
+$('recs').onclick=e=>{const b=e.target.closest('[data-r]');if(!b)return;const a=b.dataset.r,r=recs[+b.dataset.n];
+ if(a==='cancel'){cooking=null;rRecs();return}
+ if(a==='cook'){cooking=+b.dataset.n;rRecs();return}
+ if(a==='buy'&&r){act(r.missing.length+' varor tillagda i inköpslistan',()=>{r.missing.forEach(m=>{const ex=S.list.find(l=>!l.done&&l.name.toLowerCase()===m.name.toLowerCase());if(ex)ex.qty+=m.qty;else S.list.push({id:uid(),name:m.name[0].toUpperCase()+m.name.slice(1),qty:m.qty,done:false})})});b.textContent='Tillagt i listan';b.disabled=true;return}
+ if(a==='done'&&r){const ids=[...$('recs').querySelectorAll('.uc:checked')].map(c=>c.value);
+  act(ids.length+' varor markerade som uppätna',()=>{ids.forEach(id=>{const x=S.items.find(i=>i.id===id&&i.st==='h');if(!x)return;
+   if(x.qty>1){const p=x.price/x.qty;x.qty--;x.price=+(x.price-p).toFixed(2);S.items.push({...x,id:uid(),qty:1,price:+p.toFixed(2),st:'e',out:today()})}else{x.st='e';x.out=today()}})});
+  cooking=null;rRecs()}
+};
+
+S=examples();render();
+(async()=>{
+ const c=window.claude;
+ if(!c?.use){fallback();return}
+ c.use('sample').then(s=>{sample=s});
+ c.use('downloads').then(d=>{dl=d});
+ const db=await c.use('db');
+ if(!db){fallback();return}
+ ref=db.doc('hem/matkollen');
+ status('Hämtar listan …');
+ const tm=setTimeout(()=>status('Listan går inte att nå just nu. Det du ser kan vara gammalt.'),10000);
+ ref.onSnapshot(s=>{
+  if(s.exists){const ex=S.ex;S=clean(s.data());if(ex)undoSnap=null;render()}
+  if(!s.metadata?.fromCache){clearTimeout(tm);status('Listan delas mellan alla som öppnar appen.')}
+ },e=>{clearTimeout(tm);if(e?.code==='revoked'){ref=null;status('')}else status('Listan kunde inte hämtas. Ladda om sidan senare.')});
+})();
+function fallback(){
+ try{const v=localStorage.getItem(K);if(v){S=clean(JSON.parse(v));render()}}catch(e){}
+ status('Sparas bara i den här webbläsaren just nu.');
+}
+}
+</script>
+</body>
+</html>

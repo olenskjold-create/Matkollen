@@ -140,6 +140,11 @@ td.r,th.r{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 8px 8px 16px;border-radius:12px;display:none;gap:12px;align-items:center;z-index:9;max-width:calc(100% - 32px)}
 #toast button{background:transparent;color:var(--bg);border-color:transparent;text-decoration:underline}
 #st{font-size:14px;color:var(--mut)}
+.sync{position:sticky;top:0;z-index:8;padding:12px max(5vw,16px);font-weight:600;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.sync[hidden]{display:none}
+.sync.bad{background:var(--tom);color:#fff}
+.sync.warn{background:var(--but);color:#2a2000}
+.sync button{background:#fff;color:#14201a;border-color:transparent;min-height:40px}
 details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
 @media(max-width:900px){.rh{grid-template-columns:minmax(0,1fr)}.hd,.main,.cost,.shop{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){.cb{grid-template-columns:6.5em minmax(0,1fr) 2.5em 4.8em}.nums{grid-template-columns:repeat(2,minmax(0,1fr))}.row{grid-template-columns:auto minmax(0,1fr)}.acts{grid-column:1/-1;justify-content:flex-start}.tag{min-width:0}.bars .b{grid-template-columns:3.6em minmax(0,1fr) 5.6em}
@@ -164,6 +169,7 @@ table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-bl
   <div class="nums" id="nums"></div>
  </div>
 </header>
+<div id="sync" class="sync" role="alert" hidden></div>
 
 <main class="band">
  <div class="in main">
@@ -306,7 +312,22 @@ const uid=()=>Math.random().toString(36).slice(2,10);
 const mon=s=>{const d=pd(s);d.setDate(d.getDate()-((d.getDay()+6)%7));return ds(d)};
 const wk=s=>{const t=pd(s);t.setDate(t.getDate()+3-((t.getDay()+6)%7));const w1=new Date(t.getFullYear(),0,4);return 1+Math.round(((t-w1)/864e5-3+((w1.getDay()+6)%7))/7)};
 
-let S={items:[],receipts:[],list:[]},ref=null,busy=false,again=false,ro=false,undoSnap=null,tt=null,parsed=null,sample=null;
+let S={items:[],receipts:[],list:[]},ref=null,ro=false,tt=null,parsed=null,sample=null;
+// Synk: lokala ändringar sparas som väntande operationer per post (pend) tills databasen bekräftat dem.
+// Inkommande snapshots läggs alltid under de väntande ändringarna, så de kan aldrig skriva över dem.
+let shadow={items:[],receipts:[],list:[]},pend=new Map(),busy=false,force=false,needRewrite=false,inflight=0,lastRev=0,srvRev=0,loaded=false,err=null,fails=0,retryT=null,undoOps=null,revoked=false,baseSt='';
+const COLS=['items','receipts','list'];
+const cl=o=>JSON.parse(JSON.stringify(o));
+const pick=s=>({items:s.items||[],receipts:s.receipts||[],list:s.list||[]});
+function diffOps(a,b){const ops=new Map();
+ for(const c of COLS){const A=new Map((a?.[c]||[]).map(x=>[x.id,x])),B=new Map((b?.[c]||[]).map(x=>[x.id,x]));
+  for(const[id,x]of B)if(!A.has(id)||JSON.stringify(A.get(id))!==JSON.stringify(x))ops.set(c+'|'+id,cl(x));
+  for(const id of A.keys())if(!B.has(id))ops.set(c+'|'+id,null)}
+ return ops}
+function applyOps(st,ops){const o=cl(pick(st));
+ for(const[k,v]of ops){const i=k.indexOf('|'),c=k.slice(0,i),id=k.slice(i+1),arr=o[c];if(!arr)continue;const j=arr.findIndex(x=>x.id===id);
+  if(v===null){if(j>=0)arr.splice(j,1)}else if(j>=0)arr[j]=cl(v);else arr.push(cl(v))}
+ return o}
 
 function examples(){
  const t=today(),it=[],rc=[];
@@ -327,31 +348,73 @@ function examples(){
  return {items:it,receipts:rc,list:li,ex:true};
 }
 function clean(d){
+ d=d?cl(d):{};
  const o={items:Array.isArray(d?.items)?d.items.filter(x=>x&&x.id&&x.name):[],receipts:Array.isArray(d?.receipts)?d.receipts.filter(x=>x&&x.id):[],list:Array.isArray(d?.list)?d.list.filter(x=>x&&x.id&&x.name).map(x=>({id:String(x.id),name:String(x.name).slice(0,60),qty:Math.max(1,+x.qty||1),done:!!x.done})):[]};
  o.items.forEach(x=>{if(!CATS[x.cat])x.cat='ovrigt';if(!LOCS[x.loc])x.loc=defLoc(x.cat);x.qty=Math.max(1,+x.qty||1);x.price=+x.price||0});
  return o;
 }
 function prune(){const lim=addD(today(),-200);S.items=S.items.filter(x=>x.st==='h'||(x.out||'')>=lim);S.receipts=S.receipts.filter(r=>r.date>=lim)}
-function status(t){$('st').textContent=t}
-
-async function save(){
- render();
- if(S.ex)return;
+function status(t){baseSt=t;syncUI()}
+function syncUI(){
+ const b=$('sync'),n=pend.size;
+ let msg='',cls='',btn='';
+ if(ro){cls='warn';msg='Du kan bara läsa listan, inte ändra den. Be den som delade appen ge dig behörigheten Editor i delningsmenyn.'}
+ else if(err){cls='bad';msg=err.msg+(n?` ${n===1?'1 ändring':n+' ändringar'} är inte sparade än.`:'');if(err.retry)btn='<button type="button" id="retry">Försök igen</button>'}
+ if(msg){b.className='sync '+cls;b.innerHTML='<span></span>'+btn;b.firstChild.textContent=msg;b.hidden=false;const r=$('retry');if(r)r.onclick=()=>{err=null;fails=0;syncUI();flush()}}
+ else{b.hidden=true;b.innerHTML=''}
+ $('st').textContent=ro?'Endast läsning.':(busy||n)&&ref?'Sparar …':baseSt;
+}
+function canEdit(){if(!ro)return true;syncUI();$('sync').scrollIntoView?.({block:'nearest'});return false}
+function save(){
+ if(S.ex){render();return}
  prune();
- try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}
- if(!ref||ro)return;
- if(busy){again=true;return}
- busy=true;
- try{await ref.set(JSON.parse(JSON.stringify({items:S.items,receipts:S.receipts,list:S.list})))}
- catch(e){if(e?.code==='invalid_argument'){ro=true;status('Du kan läsa listan men inte ändra den. Be den som äger appen ge dig behörigheten Contributor.')}else if(e?.code==='quota_exceeded')status('Lagringen är full. Rensa gamla kvitton.');else status('Kunde inte spara just nu. Försök igen om en stund.')}
- busy=false;
- if(again){again=false;save()}
+ for(const[k,v]of diffOps(shadow,S))pend.set(k,v);
+ shadow=cl(pick(S));
+ try{localStorage.setItem(K,JSON.stringify(pick(S)))}catch(e){}
+ render();flush();
 }
+async function flush(){
+ if(!ref){if(!revoked)pend.clear();force=false;syncUI();return}
+ if(ro||busy||err&&!err.auto||(!pend.size&&!force)){syncUI();return}
+ clearTimeout(retryT);busy=true;force=false;needRewrite=false;
+ const sent=new Map([...pend].map(([k,v])=>[k,JSON.stringify(v)]));
+ const body={...cl(pick(S)),rev:Math.max(srvRev,lastRev)+1};
+ inflight=body.rev;syncUI();
+ try{
+  await ref.set(body);
+  lastRev=Math.max(lastRev,body.rev);fails=0;err=null;confirmed=clean(body);
+  for(const[k,j]of sent)if(pend.has(k)&&JSON.stringify(pend.get(k))===j)pend.delete(k);
+  if(needRewrite)force=true;
+ }catch(e){writeErr(e,body)}
+ busy=false;inflight=0;
+ if(!err&&(pend.size||force))flush();else syncUI();
+}
+function writeErr(e,body){
+ const c=e?.code;
+ if(c==='invalid_argument'&&JSON.stringify(body).length<240000){
+  ro=true;err=null;S=cl(pick(confirmed||baseData()));$('toast').style.display='none';pend.clear();shadow=cl(pick(S));undoOps=null;render();
+  try{localStorage.setItem(K,JSON.stringify(pick(S)))}catch(x){}
+ }else if(c==='invalid_argument')err={msg:'Listan har blivit för stor för att sparas. Ta bort gamla kvitton eller varor.',retry:true};
+ else if(c==='quota_exceeded')err={msg:'Lagringen är full, så ändringen kunde inte sparas. Ta bort gamla kvitton eller varor.',retry:true};
+ else if(c==='revoked'){revoked=true;ref=null;err={msg:'Åtkomsten till listan har ändrats, så ändringar sparas inte. Ladda om sidan.',retry:false}}
+ else{fails++;
+  if(fails<=3){err={msg:'Kunde inte spara just nu. Försöker igen …',retry:false,auto:true};retryT=setTimeout(()=>{err=null;flush()},(c==='resource_exhausted'?5000:1500)*2**(fails-1))}
+  else err={msg:'Ändringen kunde inte sparas. Kontrollera internetanslutningen.',retry:true}}
+}
+let base=null,confirmed=null;const baseData=()=>base||{items:[],receipts:[],list:[]};
 function act(msg,fn){
- undoSnap=JSON.stringify({items:S.items,receipts:S.receipts,list:S.list});fn();save();
- $('tmsg').textContent=msg;$('toast').style.display='flex';clearTimeout(tt);tt=setTimeout(()=>$('toast').style.display='none',6000);
+ if(!canEdit())return;
+ const wasEx=!!S.ex,before=cl(pick(S));fn();
+ undoOps=wasEx&&!S.ex?null:diffOps(pick(S),before);
+ save();
+ $('tmsg').textContent=msg;$('undo').style.display=undoOps?'':'none';$('toast').style.display='flex';clearTimeout(tt);tt=setTimeout(()=>$('toast').style.display='none',6000);
 }
-function clearEx(){if(S.ex)S={items:[],receipts:[],list:[]}}
+function clearEx(){if(S.ex){S={items:[],receipts:[],list:[]};shadow=cl(pick(S));force=true}}
+function captureEdit(){const f=document.querySelector('form.edit');if(!f)return null;const a=document.activeElement;
+ return{id:f.dataset.id,ee:f.querySelector('#ee')?.value,eq:f.querySelector('#eq')?.value,el:f.querySelector('#el')?.value,fo:a&&f.contains(a)?a.id:null}}
+function restoreEdit(d){if(!d)return;const f=[...document.querySelectorAll('form.edit')].find(x=>x.dataset.id===d.id);if(!f)return;
+ for(const k of['ee','eq','el']){const i=f.querySelector('#'+k);if(i&&d[k]!=null)i.value=d[k]}
+ if(d.fo)f.querySelector('#'+d.fo)?.focus()}
 
 const home=()=>S.items.filter(x=>x.st==='h').sort((a,b)=>a.exp<b.exp?-1:a.exp>b.exp?1:a.name.localeCompare(b.name));
 const urg=x=>{const d=diff(x.exp,today());return loc(x)==='frys'?(d<=14?0:d<=45?1:2):(d<=2?0:d<=5?1:2)};
@@ -433,9 +496,9 @@ document.addEventListener('click',e=>{
  if(a==='tab'){tab=b.dataset.id;editing=null;rList();return}
  if(a==='pv'){per=b.dataset.id;sel=null;rCost();return}
  if(a==='ps'){sel=b.dataset.id;rCost();return}
- if(a==='lt'||a==='lx'){const l=S.list.find(i=>i.id===b.dataset.id);if(!l)return;if(a==='lt'){l.done=!l.done;save()}else act(l.name+' borttagen från listan',()=>{S.list=S.list.filter(i=>i!==l)});return}
+ if(a==='lt'||a==='lx'){const l=S.list.find(i=>i.id===b.dataset.id);if(!l)return;if(a==='lt'){if(!canEdit()){b.checked=l.done;return}l.done=!l.done;save()}else act(l.name+' borttagen från listan',()=>{S.list=S.list.filter(i=>i!==l)});return}
  if(a==='sg'){addList(b.dataset.id,1);return}
- if(a==='clr'){S={items:[],receipts:[],list:[]};editing=null;save();return}
+ if(a==='clr'){if(!canEdit())return;clearEx();editing=null;save();return}
  const x=S.items.find(i=>i.id===b.dataset.id);
  if(!x)return;
  if(a==='ed'){editing=editing===x.id?null:x.id;rList();return}
@@ -454,7 +517,7 @@ document.addEventListener('submit',e=>{
  const ex=f.querySelector('#ee').value,q=Math.max(1,+f.querySelector('#eq').value||1),l=f.querySelector('#el').value;
  act(x.name+' uppdaterad',()=>{const ex0=x.exp;if(q!==x.qty){x.price=+(x.price/x.qty*q).toFixed(2);x.qty=q}if(LOCS[l]&&l!==loc(x)){const same=!ex||ex===ex0;x.loc=l;if(l==='frys'){x.frz=today();if(same)x.exp=addD(today(),FZ[x.cat]||90)}else{delete x.frz;if(same)x.exp=addD(today(),Math.min(2,CATS[x.cat][1]))}}else if(ex)x.exp=ex;if(ex&&ex!==ex0)x.exp=ex;editing=null});
 });
-$('undo').onclick=()=>{if(!undoSnap)return;const o=JSON.parse(undoSnap);S.items=o.items;S.receipts=o.receipts;S.list=o.list||[];undoSnap=null;$('toast').style.display='none';save()};
+$('undo').onclick=()=>{if(!undoOps||!canEdit())return;const ex=S.ex;S=applyOps(S,undoOps);if(ex)S.ex=true;undoOps=null;editing=null;$('toast').style.display='none';save()};
 $('askf').onsubmit=e=>{e.preventDefault();rAns()};
 $('q').oninput=rAns;
 
@@ -545,7 +608,7 @@ function rReview(){
 }
 
 const lmatch=(n,q)=>{n=n.toLowerCase();q=q.toLowerCase().trim();return !!q&&(n.includes(q)||q.includes(n.split(/[ ,]/)[0]))};
-function addList(n,q){n=String(n).trim();if(!n)return;n=n[0].toUpperCase()+n.slice(1);const ex=S.list.find(l=>l.name.toLowerCase()===n.toLowerCase()&&!l.done);
+function addList(n,q){if(!canEdit())return;n=String(n).trim();if(!n)return;n=n[0].toUpperCase()+n.slice(1);const ex=S.list.find(l=>l.name.toLowerCase()===n.toLowerCase()&&!l.done);
  if(ex){ex.qty+=q;save()}else{S.list.push({id:uid(),name:n,qty:q,done:false});save()}}
 function suggest(){
  const t=today(),lim=addD(t,-120),g={};
@@ -573,7 +636,7 @@ $('ln').oninput=()=>{const q=$('ln').value;const m=q.trim().length>1?home().filt
 $('lclr').onclick=()=>{if(!S.list.some(l=>l.done))return;act('Avbockade borttagna',()=>{S.list=S.list.filter(l=>!l.done)})};
 $('lcopy').onclick=async()=>{const txt=S.list.filter(l=>!l.done).map(l=>'- '+l.name+(l.qty>1?' ×'+l.qty:'')).join('\n');
  try{await navigator.clipboard.writeText(txt||'(tom lista)');$('tmsg').textContent='Listan kopierad'}catch(e){$('tmsg').textContent='Kunde inte kopiera här'}
- undoSnap=null;$('toast').style.display='flex';$('undo').style.display='none';clearTimeout(tt);tt=setTimeout(()=>{$('toast').style.display='none';$('undo').style.display=''},3000)};
+ $('toast').style.display='flex';$('undo').style.display='none';clearTimeout(tt);tt=setTimeout(()=>{$('toast').style.display='none';$('undo').style.display=''},3000)};
 
 let dl=null;
 const loadX=()=>window.XLSX?Promise.resolve():new Promise((res,rej)=>{const sc=document.createElement('script');sc.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';sc.onload=res;sc.onerror=rej;document.head.appendChild(sc)});
@@ -635,7 +698,7 @@ uses = numren på varorna hemma som används. missing = det som behöver köpas 
 function rRecs(){
  const t=today();
  $('recs').innerHTML=recs.map((r,n)=>{
-  const u=r.uses.map(i=>recHome[i]).filter(x=>x&&x.st==='h');
+  const u=r.uses.map(i=>recHome[i]&&S.items.find(y=>y.id===recHome[i].id)).filter(x=>x&&x.st==='h');
   return `<article class="rc"><h3>${esc(r.title)}</h3><div class="sub">${r.min?r.min+' min':''}</div>${r.why?`<p class="why">${esc(r.why)}</p>`:''}
   ${u.length?`<div><div class="sub">Från hemma</div><div class="chips">${u.map(x=>`<span class="chip${urg(x)===0?' u':''}">${esc(x.name)}</span>`).join('')}</div></div>`:''}
   <div><div class="sub">Behöver köpas</div><div class="chips">${r.missing.length?r.missing.map(m=>`<span class="chip s">${esc(m.name)}${m.qty>1?' ×'+m.qty:''}</span>`).join(''):'<span class="chip">Inget, allt finns hemma</span>'}</div></div>
@@ -664,13 +727,27 @@ S=examples();render();
  ref=db.doc('hem/matkollen');
  status('Hämtar listan …');
  const tm=setTimeout(()=>status('Listan går inte att nå just nu. Det du ser kan vara gammalt.'),10000);
- ref.onSnapshot(s=>{
-  if(s.exists){const ex=S.ex;S=clean(s.data());if(ex)undoSnap=null;render()}
-  if(!s.metadata?.fromCache){clearTimeout(tm);status('Listan delas mellan alla som öppnar appen.')}
- },e=>{clearTimeout(tm);if(e?.code==='revoked'){ref=null;status('')}else status('Listan kunde inte hämtas. Ladda om sidan senare.')});
+ c.use('user').then(async u=>{try{if(await u?.can?.('data.write')===false){ro=true;syncUI()}}catch(e){}});
+ ref.onSnapshot(sn=>{
+  const fresh=!sn.metadata?.fromCache;
+  if(fresh){clearTimeout(tm);if(!loaded){loaded=true;status('Allt sparat. Listan delas mellan alla som öppnar appen.')}}
+  if(!sn.exists){syncUI();return}
+  const d=sn.data()||{},rev=+d.rev||0;
+  if(rev<lastRev)return; // äldre än det vi redan sparat: ignorera
+  if(busy&&rev>srvRev&&rev!==inflight&&!sn.metadata?.hasPendingWrites)needRewrite=true; // någon annan skrev medan vi sparade
+  srvRev=Math.max(srvRev,rev);
+  base=clean(d);confirmed=base;
+  const ed=captureEdit(),wasEx=S.ex;
+  S=applyOps(base,pend);shadow=cl(pick(S));
+  if(wasEx)undoOps=null;
+  render();restoreEdit(ed);syncUI();
+ },e=>{clearTimeout(tm);
+  if(e?.code==='revoked'){revoked=true;ref=null;err={msg:'Åtkomsten till listan har ändrats. Ladda om sidan.',retry:false}}
+  else err={msg:'Listan kunde inte hämtas. Det du ser kan vara gammalt. Ladda om sidan.',retry:false};
+  syncUI()});
 })();
 function fallback(){
- try{const v=localStorage.getItem(K);if(v){S=clean(JSON.parse(v));render()}}catch(e){}
+ try{const v=localStorage.getItem(K);if(v){S=clean(JSON.parse(v));shadow=cl(pick(S));render()}}catch(e){}
  status('Sparas bara i den här webbläsaren just nu.');
 }
 }

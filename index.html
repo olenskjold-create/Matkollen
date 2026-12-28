@@ -313,21 +313,41 @@ const mon=s=>{const d=pd(s);d.setDate(d.getDate()-((d.getDay()+6)%7));return ds(
 const wk=s=>{const t=pd(s);t.setDate(t.getDate()+3-((t.getDay()+6)%7));const w1=new Date(t.getFullYear(),0,4);return 1+Math.round(((t-w1)/864e5-3+((w1.getDay()+6)%7))/7)};
 
 let S={items:[],receipts:[],list:[]},ref=null,ro=false,tt=null,parsed=null,sample=null;
-// Synk: lokala ändringar sparas som väntande operationer per post (pend) tills databasen bekräftat dem.
-// Inkommande snapshots läggs alltid under de väntande ändringarna, så de kan aldrig skriva över dem.
-let shadow={items:[],receipts:[],list:[]},pend=new Map(),busy=false,force=false,needRewrite=false,inflight=0,lastRev=0,srvRev=0,loaded=false,err=null,fails=0,retryT=null,undoOps=null,revoked=false,baseSt='';
-const COLS=['items','receipts','list'];
+// Synk: varje lokal ändring blir en fältvis operation per post (pend) tills databasen bekräftat den.
+// Sparning sker under ett kort lås (acquire): läs senaste versionen, lägg på operationerna, skriv nästa revision.
+// Då kan två enheter inte få samma revision eller skriva över varandras fält, och äldre snapshots ignoreras.
+let shadow={items:[],receipts:[],list:[]},pend=new Map(),busy=false,force=false,lastRev=0,srvRev=0,loaded=false,err=null,fails=0,retryT=null,undoOps=null,revoked=false,baseSt='',noLease=false,waiting=false;
+const CID=Math.random().toString(36).slice(2)+Date.now().toString(36);
+const COLS=['items','receipts','list'],DEL='\u0000del';
 const cl=o=>JSON.parse(JSON.stringify(o));
 const pick=s=>({items:s.items||[],receipts:s.receipts||[],list:s.list||[]});
-function diffOps(a,b){const ops=new Map();
+const J=v=>JSON.stringify(v===undefined?DEL:v);
+const hasBody=d=>!!d&&(Array.isArray(d.items)||Array.isArray(d.receipts)||Array.isArray(d.list));
+// Operationer: {new:post} | {del:true} | {f:{fält:{v:nyttVärde, x?:förväntatNuvarandeVärde}}}
+function recDiff(a,b){const f={};for(const k of new Set([...Object.keys(a),...Object.keys(b)]))if(k!=='id'&&J(a[k])!==J(b[k]))f[k]={v:k in b&&b[k]!==undefined?cl(b[k]):DEL};return f}
+function diffOps(a,b,guard){const ops=new Map();
  for(const c of COLS){const A=new Map((a?.[c]||[]).map(x=>[x.id,x])),B=new Map((b?.[c]||[]).map(x=>[x.id,x]));
-  for(const[id,x]of B)if(!A.has(id)||JSON.stringify(A.get(id))!==JSON.stringify(x))ops.set(c+'|'+id,cl(x));
-  for(const id of A.keys())if(!B.has(id))ops.set(c+'|'+id,null)}
+  for(const[id,x]of B){const o=A.get(id);
+   if(!o)ops.set(c+'|'+id,{new:cl(x)});
+   else{const f=recDiff(o,x);if(guard)for(const k in f)f[k].x=k in o&&o[k]!==undefined?cl(o[k]):DEL;if(Object.keys(f).length)ops.set(c+'|'+id,guard?{f,u:1}:{f})}}
+  for(const id of A.keys())if(!B.has(id))ops.set(c+'|'+id,{del:true})}
  return ops}
-function applyOps(st,ops){const o=cl(pick(st));
- for(const[k,v]of ops){const i=k.indexOf('|'),c=k.slice(0,i),id=k.slice(i+1),arr=o[c];if(!arr)continue;const j=arr.findIndex(x=>x.id===id);
-  if(v===null){if(j>=0)arr.splice(j,1)}else if(j>=0)arr[j]=cl(v);else arr.push(cl(v))}
- return o}
+function setF(r,k,v){if(v===DEL)delete r[k];else r[k]=cl(v)}
+function mergeOp(o,n){
+ if(!o||n.del||n.new)return cl(n);
+ if(o.del)return n.f?o:cl(n);
+ if(o.new){const r=cl(o.new);for(const k in n.f)setF(r,k,n.f[k].v);return{new:r}}
+ const f=cl(o.f);for(const k in n.f)f[k]=f[k]&&!('x' in n.f[k])&&'x' in f[k]?{v:cl(n.f[k].v),x:f[k].x}:cl(n.f[k]);return{f}}
+function applyOps(st,ops,all){const o=cl(pick(st));let conflicts=0;
+ for(const[k,op]of ops){const i=k.indexOf('|'),c=k.slice(0,i),id=k.slice(i+1),arr=o[c];if(!arr)continue;const j=arr.findIndex(x=>x.id===id);
+  if(op.del){if(j>=0)arr.splice(j,1);continue}
+  if(op.new){if(j>=0)Object.assign(arr[j],cl(op.new));else arr.push(cl(op.new));continue}
+  const cnt=all||!op.u;
+  if(j<0){if(cnt&&Object.values(op.f).some(e=>'x' in e))conflicts++;continue} // posten är borttagen av någon annan
+  const r=arr[j];
+  for(const f in op.f){const e=op.f[f];if('x' in e&&J(r[f])!==J(e.x)){if(cnt)conflicts++;continue}setF(r,f,e.v)}}
+ o.conflicts=conflicts;return o}
+const sansC=o=>{delete o.conflicts;return o};
 
 function examples(){
  const t=today(),it=[],rc=[];
@@ -362,31 +382,49 @@ function syncUI(){
  else if(err){cls='bad';msg=err.msg+(n?` ${n===1?'1 ändring':n+' ändringar'} är inte sparade än.`:'');if(err.retry)btn='<button type="button" id="retry">Försök igen</button>'}
  if(msg){b.className='sync '+cls;b.innerHTML='<span></span>'+btn;b.firstChild.textContent=msg;b.hidden=false;const r=$('retry');if(r)r.onclick=()=>{err=null;fails=0;syncUI();flush()}}
  else{b.hidden=true;b.innerHTML=''}
- $('st').textContent=ro?'Endast läsning.':(busy||n)&&ref?'Sparar …':baseSt;
+ $('st').textContent=ro?'Endast läsning.':waiting&&ref?'Väntar på att den andra enheten sparat klart …':(busy||n)&&ref?'Sparar …':baseSt;
 }
 function canEdit(){if(!ro)return true;syncUI();$('sync').scrollIntoView?.({block:'nearest'});return false}
+function addOps(ops){for(const[k,v]of ops){const m=mergeOp(pend.get(k),v);if(m)pend.set(k,m)}}
 function save(){
  if(S.ex){render();return}
  prune();
- for(const[k,v]of diffOps(shadow,S))pend.set(k,v);
+ addOps(diffOps(shadow,S));
  shadow=cl(pick(S));
  try{localStorage.setItem(K,JSON.stringify(pick(S)))}catch(e){}
  render();flush();
 }
+function rebase(){const ed=captureEdit();S=sansC(applyOps(base||{},pend));shadow=cl(pick(S));render();restoreEdit(ed)}
+function notice(t){$('tmsg').textContent=t;$('undo').style.display='none';$('toast').style.display='flex';clearTimeout(tt);tt=setTimeout(()=>{$('toast').style.display='none';$('undo').style.display=''},6000)}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function flush(){
  if(!ref){if(!revoked)pend.clear();force=false;syncUI();return}
  if(ro||busy||err&&!err.auto||(!pend.size&&!force)){syncUI();return}
- clearTimeout(retryT);busy=true;force=false;needRewrite=false;
- const sent=new Map([...pend].map(([k,v])=>[k,JSON.stringify(v)]));
- const body={...cl(pick(S)),rev:Math.max(srvRev,lastRev)+1};
- inflight=body.rev;syncUI();
+ clearTimeout(retryT);busy=true;waiting=false;syncUI();
+ const sent=new Map([...pend].map(([k,v])=>[k,JSON.stringify(v)])),ops=new Map([...pend].map(([k,v])=>[k,cl(v)]));
+ let body=null;
  try{
+  if(!noLease){
+   let r;
+   try{r=await ref.acquire({holder:CID,ttlMs:2000})}
+   catch(e){if(['capability_removed','capability_disabled','not_granted','transform_error'].includes(e?.code))noLease=true;else throw e}
+   if(r&&!r.acquired){ // en annan enhet sparar just nu: vänta tills dess lås gått ut
+    busy=false;waiting=true;syncUI();
+    const ms=Math.min(2500,Math.max(250,(Date.parse(r.expiresAt)||Date.now()+1000)-Date.now()+50+Math.random()*200));
+    retryT=setTimeout(()=>{waiting=false;flush()},ms);return}
+  }
+  const t0=Date.now(),sn=await ref.get(),d=sn.exists&&hasBody(sn.data())?sn.data():null;
+  const cur=d?clean(d):{items:[],receipts:[],list:[]},curRev=+d?.rev||0;
+  const next=applyOps(cur,ops),conf=next.conflicts;sansC(next);
+  body={...next,rev:Math.max(curRev,srvRev,lastRev)+1};
+  if(!noLease&&Date.now()-t0>1600)throw{code:'lease_timeout'}; // låset kan ha gått ut: försök igen hellre än att skriva utan lås
   await ref.set(body);
-  lastRev=Math.max(lastRev,body.rev);fails=0;err=null;confirmed=clean(body);
+  force=false;fails=0;err=null;lastRev=srvRev=Math.max(srvRev,body.rev);base=confirmed=clean(body);
   for(const[k,j]of sent)if(pend.has(k)&&JSON.stringify(pend.get(k))===j)pend.delete(k);
-  if(needRewrite)force=true;
- }catch(e){writeErr(e,body)}
- busy=false;inflight=0;
+  rebase();
+  if(conf)notice('Någon annan hann ändra samma sak. Deras ändring behölls.');
+ }catch(e){writeErr(e,body||{...pick(S)})}
+ busy=false;
  if(!err&&(pend.size||force))flush();else syncUI();
 }
 function writeErr(e,body){
@@ -405,7 +443,8 @@ let base=null,confirmed=null;const baseData=()=>base||{items:[],receipts:[],list
 function act(msg,fn){
  if(!canEdit())return;
  const wasEx=!!S.ex,before=cl(pick(S));fn();
- undoOps=wasEx&&!S.ex?null:diffOps(pick(S),before);
+ // Ångra = omvända fältvisa ändringar med vakt: ett fält återställs bara om det fortfarande har värdet vi satte.
+ undoOps=wasEx&&!S.ex?null:diffOps(pick(S),before,true);
  save();
  $('tmsg').textContent=msg;$('undo').style.display=undoOps?'':'none';$('toast').style.display='flex';clearTimeout(tt);tt=setTimeout(()=>$('toast').style.display='none',6000);
 }
@@ -517,7 +556,10 @@ document.addEventListener('submit',e=>{
  const ex=f.querySelector('#ee').value,q=Math.max(1,+f.querySelector('#eq').value||1),l=f.querySelector('#el').value;
  act(x.name+' uppdaterad',()=>{const ex0=x.exp;if(q!==x.qty){x.price=+(x.price/x.qty*q).toFixed(2);x.qty=q}if(LOCS[l]&&l!==loc(x)){const same=!ex||ex===ex0;x.loc=l;if(l==='frys'){x.frz=today();if(same)x.exp=addD(today(),FZ[x.cat]||90)}else{delete x.frz;if(same)x.exp=addD(today(),Math.min(2,CATS[x.cat][1]))}}else if(ex)x.exp=ex;if(ex&&ex!==ex0)x.exp=ex;editing=null});
 });
-$('undo').onclick=()=>{if(!undoOps||!canEdit())return;const ex=S.ex;S=applyOps(S,undoOps);if(ex)S.ex=true;undoOps=null;editing=null;$('toast').style.display='none';save()};
+$('undo').onclick=()=>{if(!undoOps||!canEdit())return;const ex=S.ex,u=undoOps;undoOps=null;editing=null;$('toast').style.display='none';
+ const next=applyOps(S,u,true),conf=next.conflicts;S=sansC(next);if(ex){S.ex=true;render();return}
+ addOps(u);shadow=cl(pick(S));try{localStorage.setItem(K,JSON.stringify(pick(S)))}catch(e){}render();flush();
+ if(conf)notice('Allt kunde inte ångras, eftersom någon annan har ändrat samma vara sedan dess.')};
 $('askf').onsubmit=e=>{e.preventDefault();rAns()};
 $('q').oninput=rAns;
 
@@ -731,16 +773,14 @@ S=examples();render();
  ref.onSnapshot(sn=>{
   const fresh=!sn.metadata?.fromCache;
   if(fresh){clearTimeout(tm);if(!loaded){loaded=true;status('Allt sparat. Listan delas mellan alla som öppnar appen.')}}
-  if(!sn.exists){syncUI();return}
-  const d=sn.data()||{},rev=+d.rev||0;
-  if(rev<lastRev)return; // äldre än det vi redan sparat: ignorera
-  if(busy&&rev>srvRev&&rev!==inflight&&!sn.metadata?.hasPendingWrites)needRewrite=true; // någon annan skrev medan vi sparade
-  srvRev=Math.max(srvRev,rev);
+  const d=sn.exists?sn.data():null;
+  if(!hasBody(d)){syncUI();return}
+  const rev=+d.rev||0;
+  if(rev<Math.max(lastRev,srvRev))return; // äldre än senast kända revision (egen eller mottagen): ignorera
+  srvRev=rev;
   base=clean(d);confirmed=base;
-  const ed=captureEdit(),wasEx=S.ex;
-  S=applyOps(base,pend);shadow=cl(pick(S));
-  if(wasEx)undoOps=null;
-  render();restoreEdit(ed);syncUI();
+  if(S.ex)undoOps=null;
+  rebase();syncUI();
  },e=>{clearTimeout(tm);
   if(e?.code==='revoked'){revoked=true;ref=null;err={msg:'Åtkomsten till listan har ändrats. Ladda om sidan.',retry:false}}
   else err={msg:'Listan kunde inte hämtas. Det du ser kan vara gammalt. Ladda om sidan.',retry:false};

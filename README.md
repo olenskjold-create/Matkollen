@@ -31,3 +31,9 @@ Appen är gjord för att köras som en artifact på claude.ai och använder plat
 Öppnas filen utanför claude.ai fungerar listan, sökningen, inköpslistan och statistiken, men data sparas då bara i webbläsaren (localStorage). Kvittoläsning, inventering med foto, receptförslag och Excel-nedladdning kräver claude.ai.
 
 Excel-filen skapas med [SheetJS](https://sheetjs.com/) 0.18.5, som laddas från cdnjs när knappen trycks.
+
+## Synkronisering
+
+Flera personer kan ändra listan samtidigt från olika enheter. Varje ändring sparas som en fältvis operation (t.ex. "Mjölk: st = uppäten") och skrivs under ett kort lås (`acquire`): appen läser senaste versionen, lägger på sina operationer och skriver nästa revision. Två enheter får därför aldrig samma revision, ändringar av olika varor eller olika fält skriver inte över varandra, och äldre snapshots än den senast kända revisionen ignoreras. Ångra återställer bara fält som fortfarande har det värde ändringen satte.
+
+Tester: `node test/synk-test.js` (kräver Playwright med Chromium). De kör två klienter mot en simulerad delad databas med samma låsregler.

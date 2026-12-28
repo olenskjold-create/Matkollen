@@ -12,7 +12,10 @@ async function call(page,op,a){
   if(srv.lease&&srv.lease.exp>now&&srv.lease.h!==a.holder)return{acquired:false,expiresAt:new Date(srv.lease.exp).toISOString()};
   srv.lease={h:a.holder,exp:now+Math.max(1000,a.ttlMs||30000)};return{acquired:true,expiresAt:new Date(srv.lease.exp).toISOString()}}
  if(op==='get')return{exists:!!srv.doc,data:cl(srv.doc)};
- if(op==='set'){if(srv.failNext){const c=srv.failNext;srv.failNext=null;throw{code:c,message:c}}srv.doc=cl(a);srv.log.push(a.rev);for(const p of srv.pages)p.evaluate(d=>T.emit(d),cl(srv.doc)).catch(()=>{});return null}
+ if(op==='set'){if(srv.failNext){const c=srv.failNext;srv.failNext=null;throw{code:c,message:c}}
+  if(srv.setDelay&&srv.setDelay.p===page){const ms=srv.setDelay.ms;srv.setDelay=null;await wait(ms)}
+  const ack=srv.ackDelay&&srv.ackDelay.p===page?srv.ackDelay.ms:0;if(ack)srv.ackDelay=null;
+  srv.doc=cl(a);srv.log.push(a.rev);for(const p of srv.pages)p.evaluate(d=>T.emit(d),cl(srv.doc)).catch(()=>{});if(ack)await wait(ack);return null}
 }
 const init=()=>{const df=o=>{if(o&&typeof o==='object'){Object.freeze(o);Object.values(o).forEach(df)}return o};
  window.T={emit:(d,m={})=>T.cb&&T.cb({exists:true,data:()=>df(JSON.parse(JSON.stringify(d))),metadata:{fromCache:false,hasPendingWrites:false,...m}})};
@@ -67,6 +70,28 @@ const ok=(c,m)=>{console.log((c?'OK  ':'FEL ')+m);if(!c)process.exitCode=1};
  srv.leases=false;await row(B,'Mjölk').count();
  await row(A,'Ost').locator('[data-a=eat]').click();await settle();ok(item('b').st==='e','sparat utan lås');
  srv.leases=true;
+console.log('--- Ny 1: set() fördröjs tills låset gått ut');
+ srv.log=[];srv.setDelay={p:A,ms:3000};
+ await Promise.all([A.fill('#ln','Från A1').then(()=>A.click('#lf button')),wait(400).then(()=>B.fill('#ln','Från B1')).then(()=>B.click('#lf button'))]);
+ await wait(4500);await settle();
+ const has=n=>srv.doc.list.some(l=>l.name===n);
+ ok(has('Från A1')&&has('Från B1'),'båda ändringarna finns kvar trots utgånget lås');
+ const lA=await A.$$eval('#shop .nm',r=>r.map(x=>x.textContent).join()),lB=await B.$$eval('#shop .nm',r=>r.map(x=>x.textContent).join());
+ ok(lA===lB,'båda enheterna visar samma inköpslista');
+ console.log('--- Ny 2: utan acquire(), samtidiga ändringar');
+ srv.leases=false;srv.log=[];
+ for(let k=0;k<3;k++){await Promise.all([A.fill('#ln','Utan lås A'+k).then(()=>A.click('#lf button')),B.fill('#ln','Utan lås B'+k).then(()=>B.click('#lf button'))]);await settle()}
+ await wait(1500);await settle();
+ const miss=[0,1,2].flatMap(k=>['A','B'].map(x=>'Utan lås '+x+k)).filter(n=>!has(n));
+ ok(!miss.length,'inga ändringar försvann utan lås'+(miss.length?': saknas '+miss.join(', '):''));
+ srv.leases=true;
+ console.log('--- Ny 3: revision N+1 tas emot innan bekräftelsen av egen revision N');
+ srv.ackDelay={p:A,ms:3500};
+ await A.fill('#ln','Egen A3');await A.click('#lf button');await wait(2600);
+ await B.fill('#ln','Nyare B3');await B.click('#lf button');
+ await wait(3000);await settle();
+ ok(has('Egen A3')&&has('Nyare B3'),'databasen har båda ändringarna');
+ ok((await A.textContent('#shop')).includes('Nyare B3'),'A visar fortfarande den nyare ändringen från B');
  console.log('--- Lagring full för B');
  srv.failNext='quota_exceeded';await B.fill('#ln','Bröd');await B.click('#lf button');await B.waitForSelector('#retry',{timeout:8000}).catch(()=>{});
  ok((await B.textContent('#sync')).includes('Lagringen är full')&&await B.isVisible('#retry'),'B visar fel med Försök igen');

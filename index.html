@@ -348,6 +348,18 @@ function applyOps(st,ops,all){const o=cl(pick(st));let conflicts=0;
   for(const f in op.f){const e=op.f[f];if('x' in e&&J(r[f])!==J(e.x)){if(cnt)conflicts++;continue}setF(r,f,e.v)}}
  o.conflicts=conflicts;return o}
 const sansC=o=>{delete o.conflicts;return o};
+// Låset är bara ett samarbete mellan klienter; databasen kontrollerar det inte vid set(). Varje skrivning får därför
+// ett id (w) och en historik (h) över de senaste skrivningarnas id. En egen skrivning som saknas i historiken hos ett
+// dokument med samma eller högre revision har skrivits över, och dess operationer läggs tillbaka för ny sparning.
+let recent=[],wseq=0,baseW=null;
+function checkLost(d){
+ if(!d||!recent.length)return false;
+ const h=Array.isArray(d.h)?d.h:[],rev=+d.rev||0,now=Date.now();let lost=false;
+ recent=recent.filter(r=>{
+  if(h.includes(r.w))return now-r.at<30000;
+  if(rev>=r.rev){for(const[k,op]of r.ops)pend.set(k,pend.has(k)?mergeOp(cl(op),pend.get(k)):cl(op));lost=true;return false}
+  return now-r.at<60000});
+ return lost}
 
 function examples(){
  const t=today(),it=[],rc=[];
@@ -401,8 +413,7 @@ async function flush(){
  if(!ref){if(!revoked)pend.clear();force=false;syncUI();return}
  if(ro||busy||err&&!err.auto||(!pend.size&&!force)){syncUI();return}
  clearTimeout(retryT);busy=true;waiting=false;syncUI();
- const sent=new Map([...pend].map(([k,v])=>[k,JSON.stringify(v)])),ops=new Map([...pend].map(([k,v])=>[k,cl(v)]));
- let body=null;
+ let sent=new Map(),ops=new Map(),body=null;
  try{
   if(!noLease){
    let r;
@@ -414,12 +425,15 @@ async function flush(){
     retryT=setTimeout(()=>{waiting=false;flush()},ms);return}
   }
   const t0=Date.now(),sn=await ref.get(),d=sn.exists&&hasBody(sn.data())?sn.data():null;
-  const cur=d?clean(d):{items:[],receipts:[],list:[]},curRev=+d?.rev||0;
+  checkLost(d);sent=new Map([...pend].map(([k,v])=>[k,JSON.stringify(v)]));ops=new Map([...pend].map(([k,v])=>[k,cl(v)]));
+  const cur=d?clean(d):{items:[],receipts:[],list:[]},curRev=+d?.rev||0,w=CID+'.'+(++wseq);
   const next=applyOps(cur,ops),conf=next.conflicts;sansC(next);
-  body={...next,rev:Math.max(curRev,srvRev,lastRev)+1};
+  body={...next,rev:Math.max(curRev,srvRev,lastRev)+1,w,h:[...(Array.isArray(d?.h)?d.h:[]),w].slice(-30)};
   if(!noLease&&Date.now()-t0>1600)throw{code:'lease_timeout'}; // låset kan ha gått ut: försök igen hellre än att skriva utan lås
   await ref.set(body);
-  force=false;fails=0;err=null;lastRev=srvRev=Math.max(srvRev,body.rev);base=confirmed=clean(body);
+  force=false;fails=0;err=null;recent.push({w:body.w,rev:body.rev,ops,at:Date.now()});
+  if(body.rev>srvRev||baseW===body.w){base=confirmed=clean(body);baseW=body.w} // en nyare revision som redan tagits emot ersätts inte
+  lastRev=Math.max(lastRev,body.rev);srvRev=Math.max(srvRev,body.rev);
   for(const[k,j]of sent)if(pend.has(k)&&JSON.stringify(pend.get(k))===j)pend.delete(k);
   rebase();
   if(conf)notice('Någon annan hann ändra samma sak. Deras ändring behölls.');
@@ -778,9 +792,11 @@ S=examples();render();
   const rev=+d.rev||0;
   if(rev<Math.max(lastRev,srvRev))return; // äldre än senast kända revision (egen eller mottagen): ignorera
   srvRev=rev;
-  base=clean(d);confirmed=base;
+  const lost=checkLost(d);
+  base=clean(d);confirmed=base;baseW=d.w||null;
   if(S.ex)undoOps=null;
   rebase();syncUI();
+  if(lost)flush(); // en egen ändring hade skrivits över: spara den igen
  },e=>{clearTimeout(tm);
   if(e?.code==='revoked'){revoked=true;ref=null;err={msg:'Åtkomsten till listan har ändrats. Ladda om sidan.',retry:false}}
   else err={msg:'Listan kunde inte hämtas. Det du ser kan vara gammalt. Ladda om sidan.',retry:false};
